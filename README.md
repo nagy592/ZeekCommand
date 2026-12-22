@@ -1,1 +1,154 @@
-# ZeekComand
+# ZeekControl
+
+A sideloadable Android app for the Zeekr 7X head unit that works like Home Assistant automations: pick a **trigger** (WHEN), an optional **condition** (ONLY IF), and an **action** (THEN) from keyword tiles, and the app runs the action whenever the trigger happens.
+
+This is **unofficial, personal-use software**. It is not affiliated with, endorsed by, or supported by Zeekr, Geely, ECARX, or any car maker. It talks to the car through the head unit's own interface (ECARX AdaptAPI), which is undocumented — everything here was found by observation and testing on one car, not from any manufacturer specification.
+
+Everything runs locally on the head unit. Rules are stored in the app's own private storage; nothing is sent anywhere except web addresses you set up yourself (the optional webhook action).
+
+## ⚠️ Read before using
+
+- **This app writes to real vehicle systems** (drive mode, windows, tailgate, climate, charge-port auto-unlock, driver profile) using signals that were reverse-engineered, not documented. Some of the values in this repository's findings are explicitly marked as *inferred* or *untested* — see [Findings](#findings--what-is-and-is-not-controllable) below.
+- **Test every new rule while parked**, using the rule editor's **TEST NOW** button, before relying on it.
+- The app is built so that anything which changes the car only runs while the gear is in **P**, and a rule's condition fails safe (blocks the action) if a signal cannot be read — but this is a personal project, not an audited safety system. Use at your own risk.
+- Tested on one car: a 2026 Zeekr 7X, right-hand drive (New Zealand), head-unit software V2.1.2. Behaviour may differ on other cars, markets, or software versions.
+
+## What it can do
+
+| Triggers (WHEN) | Conditions (ONLY IF) | Actions (THEN) |
+| --- | --- | --- |
+| Gear: P, D, R (entering or leaving P) | Only if parked | Set drive mode (Comfort, Standard, Sport, Last used) |
+| Passenger sits down or leaves | Only between two times of day | Climate from saved settings (passenger, driver, rear, all) |
+| Door opens or closes (each door or all) | Door open or closed (each door or all) | Tailgate opening height |
+| Window opens or closes | Window open or closed | Windows: any window or all, to a chosen percentage |
+| Car locks or unlocks | Car locked or unlocked | Charge-port auto-unlock on or off |
+| Charging started, stopped, finished | Passenger in or out | Switch driver profile or sub-profile |
+| Camping or pet mode on or off | Driver profile or sub-profile is X | Open an app (optionally a specific screen inside it) |
+| Driver profile or sub-profile switched | Charge-port auto-unlock on or off | Set media volume |
+| Arriving at, leaving, or parking at a saved place | At most once every N minutes (cooldown) | Show a notification |
+| Head-unit start, screen on, power connected | Up to five conditions on one rule (+ ANOTHER ONLY IF) | Call a web address (webhook) |
+| Time of day, network connected | | Write a log entry |
+
+Every rule can also wait a number of seconds before its action runs, and a "parked at a saved place" rule can have an **ELSE** (same action, different values) for everywhere but that place — for example, tailgate to 85% at home and 100% elsewhere.
+
+## Findings — what is and is not controllable
+
+This is the part the author specifically wanted shared: a record of what was found to work, what looked promising but didn't, and what was tried and ruled out, so nobody else has to redo the same investigation from scratch. All of it comes from testing on the one car above; your results on a different car or software version could differ.
+
+### Confirmed working (shipped as rule triggers/conditions/actions)
+Everything in the table above has either been used directly on the car, or — for a few newer additions — built the same way as something already confirmed and is flagged "untested" in the app itself until its first real-car test. The rule editor's **TEST NOW** button is the way to confirm any individual rule.
+
+### How new car signals get found
+The app includes a **CAR PROBE** screen (hidden diagnostic tools, reached from the main menu) with:
+- **SCAN** — reads every function/sensor id this head unit lets a third-party app read.
+- **SNAPSHOT / COMPARE** — take a snapshot, change one thing in the car, compare: whatever values changed are the signals for that thing.
+- **WRITE TEST** — writes each readable setting's own current value back, to find out (without actually changing anything) which settings accept a write at all. Used once; see `claude/zeekcontrol-write-test-shortlist` notes folded into this README's candidate list below for what it found.
+- **WATCH** buttons — log changes live for a few minutes, for things that only change occasionally (doors, locks, charging, seats).
+- **AUDIO STREAMS** and **CAR AUDIO CHECK** — see the audio investigation below for why these exist.
+
+### Confirmed *not* controllable from this app
+- **Per-stream system volume (voice assistant, navigation, system) from the car's own "Sound Pro" panel.** Investigated three ways, all ruled out on the real car:
+  1. The car's own function-id interface: snapshotting before/after moving these sliders showed no function value changing at all.
+  2. Plain Android `AudioManager` stream volumes: a sweep of every stream index (0–24) found 12 real streams with genuine state, but changing any of them — including `STREAM_MUSIC`, the same stream this app's own "set media volume" action already uses successfully — moved nothing on the car's panel.
+  3. Android Automotive's `CarAudioManager`: a `Car` object genuinely *can* be obtained from this app (`Car.createCar(Context)` succeeds, where an older two-argument overload had failed and looked like a dead end). But `getCarManager("car_audio")` returns nothing, even after requesting `android.car.permission.CAR_CONTROL_AUDIO_VOLUME` in the manifest. On stock Android Automotive that permission is `signature|privileged` — grantable only to an app pre-installed as a privileged system app and allow-listed by the OEM, never to a sideloaded app, no matter what the manifest asks for. This is a confirmed OS-level wall, not a missing permission line.
+  - A fallback (a rule action that just *opens* the native volume screen via `LAUNCH_APP`'s `screen` parameter, so the driver moves the slider by hand) was considered and deliberately not built: it doesn't give hands-free control, which was the whole point.
+- **The charge-port plug lock itself.** No signal was found for "release the plug now." The *setting* "Auto-unlock charging port when charging ends" can be switched by a rule (`CHARGE_UNLOCK` action) — that is a toggle for the car's own future behaviour, not a direct, on-demand unlock.
+- **`BCM_FUNC_POWER_ONOFF` (21100100).** The write test found this one accepts a write — and it must never be offered as an action. (Noted here so nobody tries it: this is exactly the kind of function id that looks like any other accepted setting in a bulk scan, but isn't one.)
+- Safety and driving-dynamics functions (emergency braking, lane keeping, blind spot, cross-traffic, traffic-sign recognition, driver monitoring, suspension, tank turn, launch/track mode, seat movement, one-key-bed, Z-turn) and direct exterior lamp control were deliberately left out of the write test and are not exposed by this app at all.
+
+### Candidates found but not yet built into a rule action
+The bulk write test found 377 settings that accept a write (meaning the car didn't refuse the call — not proof the setting actually does anything useful when changed to a *different* value). The most promising, grouped by theme, roughly in order of how useful they'd likely be as rule actions:
+
+1. **Charge limit / current** — `CHARGE_FUNC_CHARGING_SOC` and its min/max/step, charging current and its min/max, max-current adjustment, battery-temperature maintenance.
+2. **Locking behaviour** — away-lock, approach-unlock, park-gear-unlock, speed-locking, two-step unlocking, audible locking feedback, private lock, super-lock, lock/unlock feedback settings.
+3. **Ambient light** — all-zones on/off, per-zone colour and intensity, theme colour, welcome/goodbye and music light shows, breathing mode.
+4. **Battery and cabin preparation** — battery pre-heating (switch and button), HVAC pre-climatisation, overheat protection (two related settings), front/rear defrost, auto-defrost.
+5. **Lighting** — bending light, home-safe (follow-me-home), daytime running, approach light, cornering light, adaptive front light, welcome/goodbye light and mode, carpet light.
+6. **Screens** — day/night brightness, backlight, auto-brightness, day-mode sync, screensaver, screen-clean mode.
+7. **Audio (beyond what's ruled out above)** — headrest audio, navigation/reverse ducking the media volume, theatre mode (and its passenger variant), sound effect, lock/unlock sounds.
+8. **Rear screens and child safety** — lock rear-seat display, rear screen on/off and disable, leftover (forgotten occupant) detection. Pairs naturally with the existing rear-seat passenger condition.
+9. **Cabin air** — ioniser, air-quality display, auto ion, CO₂ display, fragrance level, "clean smell" mode, eco mode, A/C max/auto, smoking-mode ventilation.
+10. **Cameras** — parking-assist activation, top-view, auto-activation on front approach, streaming mirror, dash-cam record time.
+11. **Modes** — camping mode, wait mode, power-saving mode, car-locator setting.
+
+A handful of HVAC and seat settings (power, A/C, temperature, fan speed, seat heating/ventilation/massage, blowing mode, drive-mode select, unit settings) were not tried because their value depends on which zone (driver/passenger/rear) is being addressed — those need a zoned write test, one zone at a time, rather than the flat sweep already done.
+
+**Every candidate above needs a real change-and-restore test on the car before it becomes a trusted action** — "accepted the write" only means the car didn't refuse the call, not that it visibly did anything. One live reading (`CHARGE_FUNC_CHARGING_WORK_VOLTAGE`) changed by itself mid-test; that's a measurement, not a setting, and is not a candidate.
+
+## How the screen works
+
+- The main screen shows only rule tiles, 20 to a page (swipe down for the next page, up to go back). Tap a tile to switch its rule on or off; a tile that is off greys out. Long-pressing a tile opens its editor directly (while parked); a climate tile instead offers a choice between saving the car's current settings or editing the rule.
+- Swipe in from the left edge (or tap the small tab) to open the side menu: **NEW**, **EDIT**, **RULES**, **LOG**, **SETTINGS**, the display mode (AUTO / LIGHT / DARK), and the service switch.
+- **EDIT** freezes the screen: tap any tile to change it. **NEW** goes straight to an empty rule.
+- In the editor, WHEN asks for a subject then its condition, ONLY IF is a tile grid, and THEN asks for a category then the specific task.
+- The app is landscape only and follows the system's dark/light setting unless you choose otherwise.
+- The gear, door, lock, window, charging, and driver-profile triggers all need the car interface, so they're greyed out on a device without one (for example, a phone, when testing the UI outside the car).
+
+## Editing only in P
+
+**NEW**, **EDIT**, saving or deleting a rule, and the settings screen only work while the gear is in **P**. If the car leaves P mid-edit, the screen is covered until you shift back. Turning tiles on and off, and the rules themselves, keep working in any gear. If the car has the interface but the gear cannot be read, editing stays locked — fail-safe rather than fail-open.
+
+## Floating button
+
+A round button (showing the ZeekControl logo on a white circle) stays on top of the head unit's screen. Tap it to open the app, drag it anywhere; switch it off or make it see-through in Settings. It needs the Android permission **Display over other apps**.
+
+With **Start with the head unit** on, the service restarts after a boot or an update, and Android also periodically checks that it's still running. Open the app once after installing — Android won't start an app after a restart until it's been opened at least once.
+
+## CAR PROBE (diagnostic tools)
+
+Reached from the side menu, this is how every signal and candidate in the [Findings](#findings--what-is-and-is-not-controllable) section above was actually found — read-only unless explicitly stated otherwise, parked-only for anything that writes. If you're investigating a new signal on your own car, this is the starting point: SCAN once to see what's readable, then SNAPSHOT/COMPARE around whatever you change in the car yourself.
+
+## Using a webhook with Home Assistant
+
+1. In Home Assistant, create an automation with a webhook trigger:
+
+   ```yaml
+   automation:
+     - alias: Car Rules - start of drive
+       triggers:
+         - trigger: webhook
+           webhook_id: car_rules_start
+           allowed_methods: [POST]
+           local_only: false
+       actions:
+         - action: persistent_notification.create
+           data:
+             message: "Car Rules called in"
+   ```
+
+   Replace the action with whatever you want to happen.
+2. In the app, add a rule with the action *Call a web address* and the address `https://<your-home-assistant-address>/api/webhook/car_rules_start`.
+
+The head unit has to be able to reach Home Assistant — a home-network-only address won't work over mobile data, so use something reachable from outside (Home Assistant Cloud, a VPN, or a reverse proxy). Treat the webhook ID like a password: anyone who knows it can trigger the automation. The log records only the host name, never the full address.
+
+## Building the APK
+
+This repository has no committed signing key (see below), so CI only builds an unsigned **debug** APK.
+
+1. Open the repository's **Actions** tab, choose **Build APK**, and **Run workflow**.
+2. When it finishes, open the run and download the `zeekcontrol-debug-apk` artifact — it contains `app-debug.apk`.
+3. Sideload it the same way as any other APK (App Lab, `adb install`, or similar, depending on how your head unit accepts third-party apps).
+
+Because there's no stable signing key here, **each new build from this repository will have a different debug signature**, so installing a newer build means uninstalling the previous one first — which erases your saved rules. If you want stable, reinstall-over-the-top updates for your own use, generate your own signing key, keep it out of version control (or in a *private* repository with GitHub Actions secrets), and point `signingConfigs` in `app/build.gradle` at it.
+
+You can also build locally with Android Studio or a local Gradle install (`gradle testDebugUnitTest assembleDebug` from the project root).
+
+## Project layout
+
+- `app/src/main/java/app/carrules/core/` — plain Java, no Android dependencies: the rule model, engine, and validation. Covered by unit tests (`app/src/test/`).
+- `app/src/main/java/app/carrules/` — the Android side: the automation service, car connection (`CarConnector`, `CarLink`, `ProbeEngine`/`ProbeActivity` for CAR PROBE), boot receiver, storage, screens, and the action runner.
+- `.github/workflows/build.yml` — builds and tests on GitHub Actions (debug build only, see above).
+
+To add a trigger, condition, or action: add a value to the matching enum under `core/`, then handle it in `AutomationService` (triggers), `RuleEngine` (conditions), or `AndroidActionRunner` (actions). New icons go in `Icons.java`; their trigger/condition/action-to-icon mapping and all tile wording live in `Words.java`.
+
+## Safety notes
+
+- Do not set up rules that could distract the driver or change safety-relevant systems while driving. Use the "only if parked" condition for anything that shouldn't run on the move; a rule depending on it is skipped whenever the gear cannot be read.
+- Test every rule while parked, using **TEST NOW**, before trusting it.
+- Use at your own risk — this is personal, unaudited, reverse-engineered software, not a product.
+
+## Credits and licence
+
+Built by [**nagy592**](https://github.com/nagy592), who owns and tested the car this was built against — every signal, trigger, and action in this repository was found and verified on their own 2026 Zeekr 7X. Development was done collaboratively with [Claude](https://www.anthropic.com/claude) (Anthropic) as a coding assistant: Claude wrote and iterated the code and the CAR PROBE diagnostics under the author's direction, and the author ran every real-car test.
+
+Licensed under the [MIT License](LICENSE) — see that file for the full text. In short: do what you like with this code, including in your own projects, commercial or not, as long as you keep the copyright notice. It comes with no warranty, which matters more than usual here given it talks to a real car.
