@@ -1,0 +1,42 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'app.carrules'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'app.carrules'
+        minSdk 26
+        // 34 removes the "built for an older version of Android" install warning. The foreground service
+        // declares its type in the manifest, which Android 14 requires at this level.
+        targetSdk 34
+        versionCode 54
+        versionName '0.10.29'
+    }
+
+    // This public copy has no committed signing key, on purpose (see README). Debug builds use
+    // Android's own auto-generated debug key; each reinstall from CI will still require uninstalling
+    // the previous build first, since that debug key is not stable across machines.
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    // The Android stubs of org.json do nothing in plain JVM tests; this is the real implementation.
+    testImplementation 'org.json:json:20240303'
+}

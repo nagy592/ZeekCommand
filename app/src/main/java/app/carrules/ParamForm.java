@@ -1,0 +1,298 @@
+package app.carrules;
+
+import android.app.Activity;
+import android.content.Context;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.text.InputFilter;
+import android.text.Editable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import app.carrules.core.ParamDef;
+import app.carrules.core.PassengerClimate;
+import app.carrules.core.Places;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/** Builds input fields for a trigger, condition or action from its parameter definitions. */
+final class ParamForm {
+    private final ParamDef[] defs;
+    private final Map<String, View> views = new LinkedHashMap<String, View>();
+
+    ParamForm(final Activity activity, final Palette p, LinearLayout container, ParamDef[] defs, Map<String, String> values) {
+        this.defs = defs;
+        container.removeAllViews();
+        for (final ParamDef def : defs) {
+            String current = values == null ? null : values.get(def.key);
+            if (current == null) current = def.defaultValue;
+
+            boolean hidden = "door".equals(def.key) || "win".equals(def.key) || "seat".equals(def.key);
+            if (!hidden) container.addView(Ui.fieldLabel(activity, p, def.label));
+            if (def.kind == ParamDef.Kind.CLIMATE) {
+                // Older versions kept one set of passenger settings for the whole app; start from that.
+                if (current == null) current = PassengerClimate.encode(ClimateStore.load(activity));
+                views.put(def.key, climatePicker(activity, p, container, current,
+                        PassengerClimate.Part.from(values == null ? null : values.get("who"))));
+            } else if (def.kind == ParamDef.Kind.PLACES) {
+                views.put(def.key, placesPicker(activity, p, container, current == null ? "" : current));
+            } else if (def.kind == ParamDef.Kind.CHOICE) {
+                int selected = 0;
+                for (int i = 0; i < def.choices.length; i++) {
+                    if (def.choices[i].equals(current)) selected = i;
+                }
+                Ui.Segmented segmented = new Ui.Segmented(activity, p, def.choices, selected, null);
+                views.put(def.key, segmented);
+                // The door is picked in the step before; its value still travels with the rule.
+                if (!hidden) container.addView(segmented);
+            } else {
+                final EditText edit = Ui.field(activity, p);
+                if (def.hint != null) edit.setHint(def.hint);
+                if (def.kind == ParamDef.Kind.INT) {
+                    edit.setInputType(InputType.TYPE_CLASS_NUMBER);
+                } else if (def.kind == ParamDef.Kind.URL) {
+                    edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+                }
+                if (current != null) edit.setText(current);
+                views.put(def.key, edit);
+
+                if ("package".equals(def.key)) {
+                    // "Open app": offer the installed apps so nothing has to be typed.
+                    LinearLayout row = new LinearLayout(activity);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.addView(edit, Ui.weight(1f));
+                    View pick = Ui.button(activity, p, "PICK APP", Ui.PRIMARY, v ->
+                            AppPicker.show(activity, p, pkg -> edit.setText(pkg)));
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    lp.leftMargin = Ui.dp(activity, 8);
+                    row.addView(pick, lp);
+                    container.addView(row);
+                } else {
+                    container.addView(edit);
+                }
+            }
+        }
+    }
+
+    /** The rule's places, each removable, and a button that adds where the car is now. The text is in the tag. */
+    private static View placesPicker(final Activity activity, final Palette p, LinearLayout container,
+            String current) {
+        final LinearLayout list = new LinearLayout(activity);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setTag(current);
+        container.addView(list);
+        final TextView status = Ui.text(activity, "", 12, p.muted, false);
+        View add = Ui.button(activity, p, "+ ADD CURRENT LOCATION", Ui.PRIMARY, v -> {
+            if (!PlaceWatcher.permitted(activity)) {
+                activity.requestPermissions(new String[] {"android.permission.ACCESS_FINE_LOCATION",
+                        "android.permission.ACCESS_COARSE_LOCATION"}, 2);
+                status.setText("Allow location, then tap + again.");
+                return;
+            }
+            status.setText("Finding the car\u2026");
+            findPosition(activity, location -> {
+                if (location == null) {
+                    status.setText("No position yet. Try again out in the open.");
+                    return;
+                }
+                List<double[]> places = Places.parse((String) list.getTag());
+                List<String> names = Places.names((String) list.getTag());
+                places.add(new double[] {location.getLatitude(), location.getLongitude()});
+                list.setTag(Places.encode(places, names));
+                showPlaces(activity, p, list);
+                status.setText("Added. Tap its name box to name it, then SAVE.");
+                askForAlways(activity, status);
+            });
+        });
+        container.addView(add);
+        container.addView(status);
+        showPlaces(activity, p, list);
+        return list;
+    }
+
+    /** Without "all the time" the position is not read after the head unit restarts. Asked once per tap. */
+    private static void askForAlways(Activity activity, TextView status) {
+        if (PlaceWatcher.permittedAlways(activity)) return;
+        status.setText("Added. Also choose \"Allow all the time\" for location, then press SAVE.");
+        activity.requestPermissions(new String[] {"android.permission.ACCESS_BACKGROUND_LOCATION"}, 3);
+    }
+
+    private static void showPlaces(final Activity activity, final Palette p, final LinearLayout list) {
+        list.removeAllViews();
+        final List<double[]> places = Places.parse((String) list.getTag());
+        final List<String> names = Places.names((String) list.getTag());
+        if (places.isEmpty()) list.addView(Ui.text(activity, "No places yet.", 13, p.muted, false));
+        for (int i = 0; i < places.size(); i++) {
+            final int index = i;
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            EditText name = Ui.field(activity, p);
+            name.setSingleLine(true);
+            name.setHint("Place " + (i + 1) + " (tap to name)");
+            name.setText(names.get(i));
+            name.setFilters(new InputFilter[] {new InputFilter.LengthFilter(30)});
+            name.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+
+                @Override
+                public void onTextChanged(CharSequence text, int start, int before, int count) {}
+
+                @Override
+                public void afterTextChanged(Editable text) {
+                    List<String> all = Places.names((String) list.getTag());
+                    if (index >= all.size()) return;
+                    all.set(index, text.toString());
+                    list.setTag(Places.encode(Places.parse((String) list.getTag()), all));
+                }
+            });
+            row.addView(name, Ui.weight(1f));
+            row.addView(Ui.button(activity, p, "REMOVE", Ui.OUTLINE, v -> {
+                List<double[]> left = Places.parse((String) list.getTag());
+                List<String> leftNames = Places.names((String) list.getTag());
+                if (index < left.size()) {
+                    left.remove(index);
+                    leftNames.remove(index);
+                }
+                list.setTag(Places.encode(left, leftNames));
+                showPlaces(activity, p, list);
+            }));
+            list.addView(row);
+            list.addView(Ui.text(activity, String.format(Locale.ROOT, "%.4f, %.4f", places.get(i)[0],
+                    places.get(i)[1]), 11, p.muted, false));
+        }
+    }
+
+    private interface Found {
+        void position(Location location);
+    }
+
+    /** Waits up to 20 seconds for a fresh position, then settles for one from the last two minutes. */
+    private static void findPosition(final Activity activity, final Found found) {
+        final LocationManager manager = (LocationManager) activity.getSystemService(Context.LOCATION_SERVICE);
+        final Handler handler = new Handler(Looper.getMainLooper());
+        final boolean[] done = {false};
+        final LocationListener listener = new LocationListener() {
+            @Override
+            public void onLocationChanged(Location location) {
+                if (done[0] || (location.hasAccuracy() && location.getAccuracy() > 100f)) return;
+                done[0] = true;
+                manager.removeUpdates(this);
+                found.position(location);
+            }
+
+            @Override
+            public void onStatusChanged(String provider, int status, Bundle extras) {}
+
+            @Override
+            public void onProviderEnabled(String provider) {}
+
+            @Override
+            public void onProviderDisabled(String provider) {}
+        };
+        for (String provider : new String[] {LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
+            try {
+                if (manager.getAllProviders().contains(provider)) {
+                    manager.requestLocationUpdates(provider, 1000L, 0f, listener, Looper.getMainLooper());
+                }
+            } catch (RuntimeException ignored) {
+                // The other one may work.
+            }
+        }
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (done[0]) return;
+                done[0] = true;
+                manager.removeUpdates(listener);
+                Location last = PlaceWatcher.lastKnown(activity);
+                boolean recent = last != null && System.currentTimeMillis() - last.getTime() < 120000L;
+                found.position(recent ? last : null);
+            }
+        }, 20000L);
+    }
+
+    /** Shows the rule's climate settings with a button to take them from the car. The text is in the tag. */
+    private static View climatePicker(final Activity activity, Palette p, LinearLayout container, String current,
+            final PassengerClimate.Part part) {
+        final TextView shown = Ui.text(activity, climateText(current, part), 13, p.text, false);
+        shown.setTag(current);
+        container.addView(shown);
+        final TextView status = Ui.text(activity, "", 12, p.muted, false);
+        final TextView warning = Ui.text(activity, "", 13, p.text, true);
+        Map<PassengerClimate.Item, Number> saved = PassengerClimate.decode(current);
+        boolean nothingSavedYet = !PassengerClimate.hasSettings(saved, part);
+        String missing = PassengerClimate.missing(saved, part);
+        if (PassengerClimate.hasSettings(saved, part) && !missing.isEmpty()) {
+            warning.setText("NOT IN THIS LIST: " + missing + ". Tap SAVE CURRENT to add.");
+            container.addView(warning);
+        }
+        View button = Ui.button(activity, p, "SAVE CURRENT", Ui.PRIMARY, v ->
+                readCurrentClimate(activity, part, shown, status, warning));
+        container.addView(button);
+        container.addView(status);
+        if (nothingSavedYet) {
+            // Nothing is saved for this zone yet: read the car automatically so there is nothing to
+            // tap. Once a rule has saved values, opening the editor never overwrites them on its own.
+            readCurrentClimate(activity, part, shown, status, warning);
+        }
+        return shown;
+    }
+
+    private static void readCurrentClimate(final Activity activity, final PassengerClimate.Part part,
+            final TextView shown, final TextView status, final TextView warning) {
+        status.setText("Reading\u2026");
+        CarLink.get(activity).readClimate(part, read -> {
+            if (read == null || read.isEmpty()) {
+                status.setText("The car did not answer.");
+                return;
+            }
+            String encoded = PassengerClimate.encode(PassengerClimate.merge(
+                    PassengerClimate.decode((String) shown.getTag()), read, part));
+            shown.setTag(encoded);
+            shown.setText(climateText(encoded, part));
+            warning.setVisibility(View.GONE);
+            status.setText("Read from the car. Press SAVE to keep it.");
+            AppGraph.log(activity).log(part.label + " climate read: "
+                    + PassengerClimate.describe(read, part).replace("\n", "; "));
+        });
+    }
+
+    private static String climateText(String encoded, PassengerClimate.Part part) {
+        Map<PassengerClimate.Item, Number> values =
+                PassengerClimate.only(PassengerClimate.decode(encoded), part);
+        return PassengerClimate.hasSettings(values, part)
+                ? PassengerClimate.describe(values, part) : "Nothing saved yet.";
+    }
+
+    Map<String, String> read() {
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        for (ParamDef def : defs) {
+            View view = views.get(def.key);
+            String value;
+            if (def.kind == ParamDef.Kind.CLIMATE || def.kind == ParamDef.Kind.PLACES) {
+                value = (String) view.getTag();
+            } else if (view instanceof Ui.Segmented) {
+                int index = ((Ui.Segmented) view).selected();
+                value = def.choices[index];
+            } else {
+                value = ((EditText) view).getText().toString().trim();
+            }
+            out.put(def.key, value);
+        }
+        return out;
+    }
+}
