@@ -20,6 +20,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.4'
 
       - name: Run unit tests and build the debug APK
         run: gradle --no-daemon testDebugUnitTest assembleDebug
