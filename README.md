@@ -1,10 +1,12 @@
-# ZeekControl
+# ZeekCommand
 
 A sideloadable Android app for the Zeekr 7X head unit that works like Home Assistant automations: pick a **trigger** (WHEN), an optional **condition** (ONLY IF), and an **action** (THEN) from keyword tiles, and the app runs the action whenever the trigger happens.
 
 This is **unofficial, personal-use software**. It is not affiliated with, endorsed by, or supported by Zeekr, Geely, ECARX, or any car maker. It talks to the car through the head unit's own interface (ECARX AdaptAPI), which is undocumented — everything here was found by observation and testing on one car, not from any manufacturer specification.
 
 Everything runs locally on the head unit. Rules are stored in the app's own private storage; nothing is sent anywhere except web addresses you set up yourself (the optional webhook action).
+
+This public build is a restricted release: it has the full rule engine below, but leaves out the diagnostic/signal-probing screen used during development (see [Findings](#findings--what-is-and-is-not-controllable)) — that tooling can read and nudge raw, undocumented car functions, which isn't something to hand out generally. Everything it found is documented here for reference.
 
 ## ⚠️ Read before using
 
@@ -39,12 +41,14 @@ This is the part the author specifically wanted shared: a record of what was fou
 Everything in the table above has either been used directly on the car, or — for a few newer additions — built the same way as something already confirmed and is flagged "untested" in the app itself until its first real-car test. The rule editor's **TEST NOW** button is the way to confirm any individual rule.
 
 ### How new car signals get found
-The app includes a **CAR PROBE** screen (hidden diagnostic tools, reached from the main menu) with:
+During development, a private diagnostic build added a hidden screen with:
 - **SCAN** — reads every function/sensor id this head unit lets a third-party app read.
 - **SNAPSHOT / COMPARE** — take a snapshot, change one thing in the car, compare: whatever values changed are the signals for that thing.
-- **WRITE TEST** — writes each readable setting's own current value back, to find out (without actually changing anything) which settings accept a write at all. Used once; see `claude/zeekcontrol-write-test-shortlist` notes folded into this README's candidate list below for what it found.
+- **WRITE TEST** — writes each readable setting's own current value back, to find out (without actually changing anything) which settings accept a write at all. Used once; see the candidate list below for what it found.
 - **WATCH** buttons — log changes live for a few minutes, for things that only change occasionally (doors, locks, charging, seats).
-- **AUDIO STREAMS** and **CAR AUDIO CHECK** — see the audio investigation below for why these exist.
+- **AUDIO STREAMS** and **CAR AUDIO CHECK** — see the audio investigation below for why these existed.
+
+That screen isn't part of this public build — it's how every signal and candidate below was actually found, not a feature meant for general use. If you're investigating a new signal on your own car, the same method applies: a read-everything scan, then snapshot/compare around whatever you change yourself.
 
 ### Confirmed *not* controllable from this app
 - **Per-stream system volume (voice assistant, navigation, system) from the car's own "Sound Pro" panel.** Investigated three ways, all ruled out on the real car:
@@ -90,13 +94,9 @@ A handful of HVAC and seat settings (power, A/C, temperature, fan speed, seat he
 
 ## Floating button
 
-A round button (showing the ZeekControl logo on a white circle) stays on top of the head unit's screen. Tap it to open the app, drag it anywhere; switch it off or make it see-through in Settings. It needs the Android permission **Display over other apps**.
+A round button stays on top of the head unit's screen, showing the app's logo. Tap it to open the app, drag it anywhere; switch it off or make it see-through in Settings. It needs the Android permission **Display over other apps**.
 
 With **Start with the head unit** on, the service restarts after a boot or an update, and Android also periodically checks that it's still running. Open the app once after installing — Android won't start an app after a restart until it's been opened at least once.
-
-## CAR PROBE (diagnostic tools)
-
-Reached from the side menu, this is how every signal and candidate in the [Findings](#findings--what-is-and-is-not-controllable) section above was actually found — read-only unless explicitly stated otherwise, parked-only for anything that writes. If you're investigating a new signal on your own car, this is the starting point: SCAN once to see what's readable, then SNAPSHOT/COMPARE around whatever you change in the car yourself.
 
 ## Using a webhook with Home Assistant
 
@@ -136,7 +136,7 @@ You can also build locally with Android Studio or a local Gradle install (`gradl
 ## Project layout
 
 - `app/src/main/java/app/carrules/core/` — plain Java, no Android dependencies: the rule model, engine, and validation. Covered by unit tests (`app/src/test/`).
-- `app/src/main/java/app/carrules/` — the Android side: the automation service, car connection (`CarConnector`, `CarLink`, `ProbeEngine`/`ProbeActivity` for CAR PROBE), boot receiver, storage, screens, and the action runner.
+- `app/src/main/java/app/carrules/` — the Android side: the automation service, car connection (`CarConnector`, `CarLink`), boot receiver, storage, screens, and the action runner.
 - `.github/workflows/build.yml` — builds and tests on GitHub Actions (debug build only, see above).
 
 To add a trigger, condition, or action: add a value to the matching enum under `core/`, then handle it in `AutomationService` (triggers), `RuleEngine` (conditions), or `AndroidActionRunner` (actions). New icons go in `Icons.java`; their trigger/condition/action-to-icon mapping and all tile wording live in `Words.java`.
@@ -149,6 +149,6 @@ To add a trigger, condition, or action: add a value to the matching enum under `
 
 ## Credits and licence
 
-Built by [**nagy592**](https://github.com/nagy592), who owns and tested the car this was built against — every signal, trigger, and action in this repository was found and verified on their own 2026 Zeekr 7X. Development was done collaboratively with [Claude](https://www.anthropic.com/claude) (Anthropic) as a coding assistant: Claude wrote and iterated the code and the CAR PROBE diagnostics under the author's direction, and the author ran every real-car test.
+Built by [**nagy592**](https://github.com/nagy592), who owns and tested the car this was built against — every signal, trigger, and action in this repository was found and verified on their own 2026 Zeekr 7X. Development was done collaboratively with [Claude](https://www.anthropic.com/claude) (Anthropic) as a coding assistant: Claude wrote and iterated the code and the diagnostic tooling under the author's direction, and the author ran every real-car test.
 
 Licensed under the [MIT License](LICENSE) — see that file for the full text. In short: do what you like with this code, including in your own projects, commercial or not, as long as you keep the copyright notice. It comes with no warranty, which matters more than usual here given it talks to a real car.
