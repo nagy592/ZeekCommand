@@ -1,4 +1,4 @@
-# ZeekCommand
+# ZeekCommand v0.1.2 Beta
 
 A sideloadable Android app for the Zeekr 7X head unit that works like Home Assistant automations: pick a **trigger** (WHEN), an optional **condition** (ONLY IF), and an **action** (THEN) from keyword tiles, and the app runs the action whenever the trigger happens.
 
@@ -10,7 +10,7 @@ This public build is a restricted release: it has the full rule engine below, bu
 
 ## ⚠️ Read before using
 
-- **This app writes to real vehicle systems** (drive mode, windows, tailgate, climate, charge-port auto-unlock, driver profile) using signals that were reverse-engineered, not documented. Some of the values in this repository's findings are explicitly marked as *inferred* or *untested* — see [Findings](#findings--what-is-and-is-not-controllable) below.
+- **This app writes to real vehicle systems** (drive mode, energy regeneration, one-pedal driving, windows, sunshade, tailgate, climate, charge-port auto-unlock, walk-away lock, sentry mode, driver profile) using signals that were reverse-engineered, not documented. Some of the values in this repository's findings are explicitly marked as *inferred* or *untested* — see [Findings](#findings--what-is-and-is-not-controllable) below.
 - **Test every new rule while parked**, using the rule editor's **TEST NOW** button, before relying on it.
 - The app is built so that anything which changes the car only runs while the gear is in **P**, and a rule's condition fails safe (blocks the action) if a signal cannot be read — but this is a personal project, not an audited safety system. Use at your own risk.
 - Tested on one car: a 2026 Zeekr 7X, right-hand drive (New Zealand), head-unit software V2.1.2. Behaviour may differ on other cars, markets, or software versions.
@@ -29,7 +29,14 @@ This public build is a restricted release: it has the full rule engine below, bu
 | Driver profile or sub-profile switched | Charge-port auto-unlock on or off | Set media volume |
 | Arriving at, leaving, or parking at a saved place | At most once every N minutes (cooldown) | Show a notification |
 | Head-unit start, screen on, power connected | Up to five conditions on one rule (+ ANOTHER ONLY IF) | Call a web address (webhook) |
-| Time of day, network connected | | Write a log entry |
+| Time of day, network connected | Sunshade open or closed | Write a log entry |
+| Sunshade opens or closes | Cabin or outside temperature above / below N °C | Sunshade: open to a percentage (0 closes) |
+| Cabin or outside temperature rises above / falls below N °C | Sentry mode on or off | Energy regeneration (Standard / Strong) |
+| | Another rule is on or off | One-pedal driving on or off |
+| | | Walk-away lock on or off |
+| | | Sentry mode on or off |
+| | | "Close sun blind when closing all windows" on or off |
+| | | Turn several picked rules on, off or toggle them |
 
 Every rule can also wait a number of seconds before its action runs, and a "parked at a saved place" rule can have an **ELSE** (same action, different values) for everywhere but that place — for example, tailgate to 85% at home and 100% elsewhere.
 
@@ -40,11 +47,29 @@ This is the part the author specifically wanted shared: a record of what was fou
 ### Confirmed working (shipped as rule triggers/conditions/actions)
 Everything in the table above has either been used directly on the car, or — for a few newer additions — built the same way as something already confirmed and is flagged "untested" in the app itself until its first real-car test. The rule editor's **TEST NOW** button is the way to confirm any individual rule.
 
+Added in v0.1.2, each read both ways and written from the app with the car in P (25 Dec 2026):
+
+| Setting | Function id | Values |
+| --- | --- | --- |
+| Energy regeneration | `SETTING_FUNC_ENERGY_REGENERATION` 0x20020500 | 0x20020502 Standard, 0x20020503 Strong |
+| One-pedal driving | `SETTING_FUNC_E_PEDAL` 0x20180100 | 1 on, 0 off |
+| Sunshade position | `SETTING_FUNC_WINDOW_CLOSE_SUNCURTAIN` 0x20080100, zone 0x8 | 1 closed … 26 fully open (same for the physical and the screen button) |
+| Walk-away lock | `SETTING_FUNC_AWAY_LOCK` 0x2c010200 | 1 on, 0 off |
+| Sentry mode | `SETTING_FUNC_VSTD_MODE_STS` 0x20240100 | 1 on, 0 off |
+| Close sun blind when closing all windows | `SETTING_FUNC_SUN_AUT_CLS_SUN_SHD_SET` 0x20322800 | 1 on, 2 off |
+| Cabin / outside temperature | sensors 0x00100C00 / 0x00100B00 (`getSensorLatestValue`) | degrees C |
+
+The older sunshade "requests" (`SUN_SHADE_OPEN/CLOSE/PAUSE_REQ`, 0x20322200/300/400) answer "true" but do not move the shade; writing the position does.
+
+**Lesson from the bulk write test:** writing each setting's *own current value* back is **not** harmless. On this car it changed energy regeneration, one-pedal driving and the sound profile, because a few drive-module settings (launch mode, Z-turn, track mode) slipped past its skip list, and it only re-read the setting it wrote, so knock-on changes went unseen. If you investigate your own car, change one setting at a time and watch everything else as well.
+
 ### How new car signals get found
 During development, a private diagnostic build added a hidden screen with:
 - **SCAN** — reads every function/sensor id this head unit lets a third-party app read.
-- **SNAPSHOT / COMPARE** — take a snapshot, change one thing in the car, compare: whatever values changed are the signals for that thing.
-- **WRITE TEST** — writes each readable setting's own current value back, to find out (without actually changing anything) which settings accept a write at all. Used once; see the candidate list below for what it found.
+- **SNAPSHOT / COMPARE** — take a snapshot, change one thing in the car, compare: whatever values changed are the signals for that thing. It missed settings that only answer per zone (sunshade, regeneration), so it was later replaced by:
+- **WATCH EVERYTHING** — reads every function in every zone (plus Android's settings tables and volume streams) every few seconds and logs whatever changes while you change one thing at a time in the car's own menus.
+- **SETTING TEST** — writes one chosen value to one function with the car in P, reads it back and reports. Every v0.1.2 action above passed this before it was built.
+- **WRITE TEST** — wrote each readable setting's own current value back, to find out which settings accept a write at all. Used once, then removed (see the lesson above); the candidate list below is what it found.
 - **WATCH** buttons — log changes live for a few minutes, for things that only change occasionally (doors, locks, charging, seats).
 - **AUDIO STREAMS** and **CAR AUDIO CHECK** — see the audio investigation below for why these existed.
 
@@ -55,6 +80,7 @@ That screen isn't part of this public build — it's how every signal and candid
   1. The car's own function-id interface: snapshotting before/after moving these sliders showed no function value changing at all.
   2. Plain Android `AudioManager` stream volumes: a sweep of every stream index (0–24) found 12 real streams with genuine state, but changing any of them — including `STREAM_MUSIC`, the same stream this app's own "set media volume" action already uses successfully — moved nothing on the car's panel.
   3. Android Automotive's `CarAudioManager`: a `Car` object genuinely *can* be obtained from this app (`Car.createCar(Context)` succeeds, where an older two-argument overload had failed and looked like a dead end). But `getCarManager("car_audio")` returns nothing, even after requesting `android.car.permission.CAR_CONTROL_AUDIO_VOLUME` in the manifest. On stock Android Automotive that permission is `signature|privileged` — grantable only to an app pre-installed as a privileged system app and allow-listed by the OEM, never to a sideloaded app, no matter what the manifest asks for. This is a confirmed OS-level wall, not a missing permission line.
+  4. A later per-zone watch found where the sliders are stored: Android settings `android.car.VOLUME_GROUP/0/5` (voice assistant) and `.../0/2` (navigation), 0–38/39. Those are the car's saved copies, private system settings a sideloaded app cannot write, and not live controls.
   - A fallback (a rule action that just *opens* the native volume screen via `LAUNCH_APP`'s `screen` parameter, so the driver moves the slider by hand) was considered and deliberately not built: it doesn't give hands-free control, which was the whole point.
 - **The charge-port plug lock itself.** No signal was found for "release the plug now." The *setting* "Auto-unlock charging port when charging ends" can be switched by a rule (`CHARGE_UNLOCK` action) — that is a toggle for the car's own future behaviour, not a direct, on-demand unlock.
 - **`BCM_FUNC_POWER_ONOFF` (21100100).** The write test found this one accepts a write — and it must never be offered as an action. (Noted here so nobody tries it: this is exactly the kind of function id that looks like any other accepted setting in a bulk scan, but isn't one.)
@@ -81,7 +107,9 @@ A handful of HVAC and seat settings (power, A/C, temperature, fan speed, seat he
 
 ## How the screen works
 
-- The main screen shows only rule tiles, 20 to a page (swipe down for the next page, up to go back). Tap a tile to switch its rule on or off; a tile that is off greys out. Long-pressing a tile opens its editor directly (while parked); a climate tile instead offers a choice between saving the car's current settings or editing the rule.
+- The main screen shows only rule tiles, 20 to a page (swipe down for the next page, up to go back). Tap a tile to switch its rule on or off; a tile that is off greys out.
+- **Hold a tile, then drag** it to any cell of the page (gaps are allowed; dropping on another tile swaps the two). Letting go without moving opens its editor (while parked); a climate tile instead offers a choice between saving the car's current settings or editing the rule.
+- Each rule can have its own **tile colour** (picked in the rule editor); Settings → **TILE COLOURS** switches that on or off for all tiles.
 - Swipe in from the left edge (or tap the small tab) to open the side menu: **NEW**, **EDIT**, **RULES**, **LOG**, **SETTINGS**, the display mode (AUTO / LIGHT / DARK), and the service switch.
 - **EDIT** freezes the screen: tap any tile to change it. **NEW** goes straight to an empty rule.
 - In the editor, WHEN asks for a subject then its condition, ONLY IF is a tile grid, and THEN asks for a category then the specific task.
