@@ -8,6 +8,10 @@ import app.carrules.core.ChargeTracker;
 import app.carrules.core.DriveMemory;
 import app.carrules.core.DriveMode;
 import app.carrules.core.DoorTracker;
+import app.carrules.core.DriveSetting;
+import app.carrules.core.Sunshade;
+import app.carrules.core.Temperature;
+import app.carrules.core.TriggerType;
 import app.carrules.core.GearState;
 import app.carrules.core.ModeTracker;
 import app.carrules.core.PassengerClimate;
@@ -118,6 +122,12 @@ final class CarLink {
     private static final String[] REAR_NAMES = {Seats.REAR_LEFT, Seats.REAR_MIDDLE, Seats.REAR_RIGHT};
     private final DoorTracker doors = new DoorTracker();
     private final WindowTracker windows = new WindowTracker();
+    private final Sunshade.Tracker sunshade = new Sunshade.Tracker();
+    /** Last temperatures handed to the rules, and when they were last read. */
+    private volatile Boolean sentry;
+    private Float lastCabin;
+    private Float lastOutside;
+    private long nextTemperature;
     private final ArrayDeque<TriggerEvent> doorEvents = new ArrayDeque<TriggerEvent>();
 
     private CarLink(Context context) {
@@ -204,6 +214,16 @@ final class CarLink {
 
     DoorTracker doors() {
         return doors;
+    }
+
+    /** True if sentry mode is on, false off, null if not known. */
+    Boolean sentryOn() {
+        return sentry;
+    }
+
+    /** True if the sunshade is open, false closed, null if not known. */
+    Boolean sunshadeOpen() {
+        return sunshade.isOpen();
     }
 
     /** The windows: the state the rules ask about. */
@@ -311,6 +331,7 @@ final class CarLink {
         plug = state == null ? NONE : state;
         camping = watched("Camping mode", camping, readFunction(ModeTracker.FUNCTION_CAMPING));
         pet = watched("Pet mode", pet, readFunction(ModeTracker.FUNCTION_PET));
+        sentry = DriveSetting.onOff(readFunction(DriveSetting.SENTRY_STATUS));
         Integer unlock = readFunction(ChargeUnlock.FUNCTION);
         chargeUnlock = unlock == null ? NONE : unlock;
         long tick = SystemClock.elapsedRealtime();
@@ -323,6 +344,7 @@ final class CarLink {
         rearState = rear;
         readDoors();
         readProfile();
+        readTemperatures();
         announce();
     }
 
@@ -346,6 +368,54 @@ final class CarLink {
         doorsChanged = true;
     }
 
+    /**
+     * Every few seconds reads the cabin and outside temperature; a change of a tenth of a degree or more goes to
+     * the rules as a "rises above" and a "falls below" event (each rule checks its own number).
+     */
+    private void readTemperatures() {
+        long now = SystemClock.elapsedRealtime();
+        if (now < nextTemperature) return;
+        nextTemperature = now + 5000L;
+        List<TriggerEvent> events = new ArrayList<TriggerEvent>();
+        Float cabin = readSensorDecimal(Temperature.SENSOR_CABIN);
+        if (Temperature.valid(cabin) && (lastCabin == null || Math.abs(cabin - lastCabin) >= 0.1f)) {
+            lastCabin = cabin;
+            events.add(TriggerEvent.temperature(TriggerType.TEMP_ABOVE, Temperature.CABIN, cabin));
+            events.add(TriggerEvent.temperature(TriggerType.TEMP_BELOW, Temperature.CABIN, cabin));
+        }
+        Float outside = readSensorDecimal(Temperature.SENSOR_OUTSIDE);
+        if (Temperature.valid(outside) && (lastOutside == null || Math.abs(outside - lastOutside) >= 0.1f)) {
+            lastOutside = outside;
+            events.add(TriggerEvent.temperature(TriggerType.TEMP_ABOVE, Temperature.OUTSIDE, outside));
+            events.add(TriggerEvent.temperature(TriggerType.TEMP_BELOW, Temperature.OUTSIDE, outside));
+        }
+        if (events.isEmpty()) return;
+        synchronized (doorEvents) {
+            doorEvents.addAll(events);
+            while (doorEvents.size() > 40) doorEvents.removeFirst();
+        }
+        doorsChanged = true;
+    }
+
+    /** The latest cabin or outside temperature in degrees, or null if the car does not say. */
+    Float temperature(String where) {
+        if (Temperature.OUTSIDE.equalsIgnoreCase(where)) return lastOutside;
+        return lastCabin;
+    }
+
+    /** A decimal reading from the car's sensor part (getSensorLatestValue), or null. */
+    private Float readSensorDecimal(int id) {
+        if (sensorPart == null) return null;
+        try {
+            Method method = Refl.find(sensorPart.getClass(), "getSensorLatestValue", int.class);
+            if (method == null) return null;
+            Object value = Refl.callEx(sensorPart, method, Integer.valueOf(id));
+            return value instanceof Number ? Float.valueOf(((Number) value).floatValue()) : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** A whole number from the car's profile manager, or null. */
     private Integer profileNumber(String name) {
         try {
@@ -364,6 +434,7 @@ final class CarLink {
             // Without a connection nothing is known, so conditions must not pass on old readings.
             doors.reset();
             windows.reset();
+            sunshade.reset();
             return;
         }
         List<TriggerEvent> windowEvents = windows.update(
@@ -379,6 +450,7 @@ final class CarLink {
                 lock);
         events = new ArrayList<TriggerEvent>(events);
         events.addAll(windowEvents);
+        events.addAll(sunshade.update(readZoned(Sunshade.FUNCTION, Sunshade.ZONE)));
         if (events.isEmpty()) return;
         synchronized (doorEvents) {
             doorEvents.addAll(events);
@@ -743,6 +815,149 @@ final class CarLink {
         Method method = Refl.find(profileMgr.getClass(), name, int.class);
         if (method == null) throw new IllegalStateException("the car has no way to do this (" + name + ")");
         Refl.callEx(profileMgr, method, Integer.valueOf(number));
+    }
+
+    // ----- the sunshade -----
+
+    /** For a rule: how far open, in percent (0 closes). Blocks while it moves, and throws if it does not get there. */
+    String setSunshade(final int percent) throws Exception {
+        if (!present) throw new IllegalStateException("This device has no car interface.");
+        return onWorker(new Callable<String>() {
+            @Override
+            public String call() throws Exception {
+                awaitCar();
+                return Sunshade.set(new Sunshade.Car() {
+                    @Override
+                    public Integer read() {
+                        return readZoned(Sunshade.FUNCTION, Sunshade.ZONE);
+                    }
+
+                    @Override
+                    public void write(int position) throws Exception {
+                        writeFunction(Sunshade.FUNCTION, Sunshade.ZONE, position);
+                    }
+                }, percent, gearState(), new PassengerClimate.Pause() {
+                    @Override
+                    public void forTheCarToAct() throws InterruptedException {
+                        Thread.sleep(1500);
+                    }
+                });
+            }
+        }, 40000L);
+    }
+
+    // ----- Drive setup: energy regeneration and one-pedal driving -----
+
+    /** For a rule: "Standard" or "Strong". Blocks, and throws if the setting did not change. */
+    String setRegen(final String level) throws Exception {
+        if (!present) throw new IllegalStateException("This device has no car interface.");
+        return onWorker(new Callable<String>() {
+            @Override
+            public String call() throws Exception {
+                awaitCar();
+                return DriveSetting.setRegen(driveSettingCar(), level, gearState(), shortPause());
+            }
+        }, 15000L);
+    }
+
+    /** For a rule: "On" or "Off". Blocks, and throws if the setting did not change. */
+    String setOnePedal(final String state) throws Exception {
+        if (!present) throw new IllegalStateException("This device has no car interface.");
+        return onWorker(new Callable<String>() {
+            @Override
+            public String call() throws Exception {
+                awaitCar();
+                return DriveSetting.setOnePedal(driveSettingCar(), state, gearState(), shortPause());
+            }
+        }, 15000L);
+    }
+
+    /** For a rule: "On" or "Off". Blocks, and throws if the setting did not change. */
+    String setAwayLock(final String state) throws Exception {
+        if (!present) throw new IllegalStateException("This device has no car interface.");
+        return onWorker(new Callable<String>() {
+            @Override
+            public String call() throws Exception {
+                awaitCar();
+                return DriveSetting.setAwayLock(driveSettingCar(), state, gearState(), shortPause());
+            }
+        }, 15000L);
+    }
+
+    /** For a rule: "On" or "Off". Blocks, and throws if the setting did not change. */
+    String setSentry(final String state) throws Exception {
+        if (!present) throw new IllegalStateException("This device has no car interface.");
+        return onWorker(new Callable<String>() {
+            @Override
+            public String call() throws Exception {
+                awaitCar();
+                return DriveSetting.setSentry(driveSettingCar(), state, gearState(), shortPause());
+            }
+        }, 15000L);
+    }
+
+    /** For a rule: "On" or "Off". Blocks, and throws if the setting did not change. */
+    String setBlindWithWindows(final String state) throws Exception {
+        if (!present) throw new IllegalStateException("This device has no car interface.");
+        return onWorker(new Callable<String>() {
+            @Override
+            public String call() throws Exception {
+                awaitCar();
+                return DriveSetting.setBlindWithWindows(driveSettingCar(), state, gearState(), shortPause());
+            }
+        }, 15000L);
+    }
+
+    private DriveSetting.Car driveSettingCar() {
+        return new DriveSetting.Car() {
+            @Override
+            public Integer read(int function) {
+                return readFunction(function);
+            }
+
+            @Override
+            public void write(int function, int value) throws Exception {
+                Method method = functionPart == null ? null
+                        : Refl.find(functionPart.getClass(), "setFunctionValue", int.class, int.class);
+                if (method == null) throw new IllegalStateException("the car has no way to set this");
+                Refl.callEx(functionPart, method, Integer.valueOf(function), Integer.valueOf(value));
+            }
+
+            @Override
+            public void writeZoned(int function, int zone, int value) throws Exception {
+                writeFunction(function, zone, value);
+            }
+        };
+    }
+
+    private static PassengerClimate.Pause shortPause() {
+        return new PassengerClimate.Pause() {
+            @Override
+            public void forTheCarToAct() throws InterruptedException {
+                Thread.sleep(1500);
+            }
+        };
+    }
+
+    private void writeFunction(int function, int zone, int value) throws Exception {
+        Method method = functionPart == null ? null
+                : Refl.find(functionPart.getClass(), "setFunctionValue", int.class, int.class, int.class);
+        if (method == null) throw new IllegalStateException("the car has no way to set this");
+        Refl.callEx(functionPart, method, Integer.valueOf(function), Integer.valueOf(zone), Integer.valueOf(value));
+    }
+
+    /** Runs a car command on the car's own thread and waits for it, at most the given time after connecting. */
+    private String onWorker(Callable<String> job, long millis) throws Exception {
+        Future<String> task = worker.submit(job);
+        try {
+            return task.get(READY_WAIT_MS + millis, TimeUnit.MILLISECONDS);
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            throw cause instanceof Exception ? (Exception) cause : e;
+        } catch (TimeoutException e) {
+            task.cancel(true);
+            throw new IllegalStateException("The car did not answer in time.");
+        }
     }
 
     // ----- the windows -----

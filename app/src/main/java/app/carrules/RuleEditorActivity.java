@@ -176,6 +176,9 @@ public class RuleEditorActivity extends Activity {
 
     private Palette p;
     private RuleStore store;
+    private AppSettings appSettings;
+    /** The colour picked for this rule's tile (ACCENT_DEFAULT: the scheme's). */
+    private int tileColour = AppSettings.ACCENT_DEFAULT;
     private Rule rule;
     private boolean isNew;
 
@@ -211,6 +214,7 @@ public class RuleEditorActivity extends Activity {
         Ui.window(this, p);
         signals = new VehicleSignals(this);
         store = new RuleStore(this);
+        appSettings = new AppSettings(this);
         String id = getIntent().getStringExtra(EXTRA_RULE_ID);
         rule = id == null ? null : store.find(id);
         isNew = rule == null;
@@ -219,6 +223,7 @@ public class RuleEditorActivity extends Activity {
             rule.trigger = TriggerType.SCREEN_ON;
         }
         setTitle(isNew ? "New rule" : "Edit rule");
+        tileColour = appSettings.tileColour(rule.id);
 
         currentTrigger = rule.trigger;
         currentCondition = rule.condition;
@@ -251,6 +256,7 @@ public class RuleEditorActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         nameRowParams.bottomMargin = Ui.dp(this, 8);
         root.addView(nameRow, nameRowParams);
+        if (appSettings.tileColoursEnabled()) root.addView(tileColourRow());
 
         // The three steps
         List<Option> conditionOptions = new ArrayList<Option>();
@@ -420,6 +426,8 @@ public class RuleEditorActivity extends Activity {
                 return Icons.CHAT;
             case LOCKS:
                 return Icons.LOCK;
+            case RULES:
+                return Icons.LIST;
             default:
                 return Icons.STAR;
         }
@@ -992,10 +1000,51 @@ public class RuleEditorActivity extends Activity {
         return r;
     }
 
+    /** A row of colour dots for this rule's tile; the first one is the scheme's own colour. */
+    private View tileColourRow() {
+        final LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(Ui.fieldLabel(this, p, "TILE COLOUR"));
+        final List<View> dots = new ArrayList<View>();
+        for (int i = 0; i < SettingsActivity.SWATCHES.length; i++) {
+            final int colour = SettingsActivity.SWATCHES[i];
+            final View dot = new View(this);
+            dot.setContentDescription(i == 0 ? "Scheme colour" : SettingsActivity.SWATCH_NAMES[i]);
+            dot.setOnClickListener(v -> {
+                tileColour = colour;
+                paintDots(dots);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34));
+            lp.leftMargin = Ui.dp(this, 10);
+            row.addView(dot, lp);
+            dots.add(dot);
+        }
+        paintDots(dots);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.bottomMargin = Ui.dp(this, 8);
+        row.setLayoutParams(rowParams);
+        return row;
+    }
+
+    private void paintDots(List<View> dots) {
+        for (int i = 0; i < dots.size(); i++) {
+            int colour = SettingsActivity.SWATCHES[i];
+            boolean chosen = colour == tileColour;
+            android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+            d.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            d.setColor(colour == AppSettings.ACCENT_DEFAULT ? p.accent : colour);
+            d.setStroke(Ui.dp(this, chosen ? 4 : 1), chosen ? p.text : p.line2);
+            dots.get(i).setBackground(d);
+        }
+    }
+
     private void save() {
         if (!ParkGate.check(this)) return;
         Rule r = collect();
         if (r == null) return;
+        if (appSettings.tileColoursEnabled()) appSettings.setTileColour(r.id, tileColour);
         store.upsert(r);
         AutomationService.rulesChanged();
         finish();

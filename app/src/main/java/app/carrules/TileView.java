@@ -21,6 +21,10 @@ final class TileView extends View {
     private final boolean on;
     private final int conditionCount;
     private final boolean editing;
+    /** This tile's own colour, or 0 to use the scheme's. */
+    private final int accent;
+    private final int selected;
+    private final int onAccent;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -34,7 +38,15 @@ final class TileView extends View {
 
     TileView(Context context, Palette p, String icon, String label,
              boolean on, int conditionCount, boolean editing) {
+        this(context, p, icon, label, on, conditionCount, editing, 0);
+    }
+
+    TileView(Context context, Palette p, String icon, String label,
+             boolean on, int conditionCount, boolean editing, int colour) {
         super(context);
+        this.accent = colour == 0 ? p.accent : colour;
+        this.selected = colour == 0 ? p.selected : Tint.mix(p.panel, colour, 0.13f);
+        this.onAccent = colour == 0 ? p.onAccent : Tint.inkFor(colour);
         this.p = p;
         this.icon = icon;
         this.label = label;
@@ -65,12 +77,12 @@ final class TileView extends View {
         float radius = Math.min(14 * density, box.height() * 0.2f);
 
         // Soft shadow.
-        shadowPaint.setColor(on ? p.selected : p.panel);
+        shadowPaint.setColor(on ? selected : p.panel);
         shadowPaint.setShadowLayer(5 * density, 0, 2 * density, p.shadow);
         canvas.drawRoundRect(box, radius, radius, shadowPaint);
 
         // Body: a flat fill, no gradient or texture, closer to the car's own app-grid tiles.
-        fill.setColor(on ? p.selected : p.panel);
+        fill.setColor(on ? selected : p.panel);
         canvas.drawRoundRect(box, radius, radius, fill);
 
         // Border.
@@ -78,7 +90,7 @@ final class TileView extends View {
             stroke.setColor(p.warn);
             stroke.setStrokeWidth(2 * density);
         } else if (on) {
-            stroke.setColor(p.accent);
+            stroke.setColor(accent);
             stroke.setStrokeWidth(1.5f * density);
         } else {
             stroke.setColor(p.line);
@@ -107,10 +119,10 @@ final class TileView extends View {
         float cx = box.centerX();
 
         badgeBox.set(cx - badgeSize / 2f, y, cx + badgeSize / 2f, y + badgeSize);
-        badgePaint.setColor(on ? p.accent : p.muted);
+        badgePaint.setColor(on ? accent : p.muted);
         canvas.drawRoundRect(badgeBox, badgeRadius, badgeRadius, badgePaint);
 
-        iconPaint.setColor(on ? p.onAccent : Tint.inkFor(p.muted));
+        iconPaint.setColor(on ? onAccent : Tint.inkFor(p.muted));
         float iconSize = badgeSize * 0.56f;
         Icons.draw(canvas, icon, cx - iconSize / 2f, y + (badgeSize - iconSize) / 2f, iconSize, iconPaint);
 

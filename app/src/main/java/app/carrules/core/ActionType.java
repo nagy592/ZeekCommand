@@ -21,11 +21,27 @@ public enum ActionType {
     WINDOWS("windows", "Open or close windows",
             ParamDef.choice("window", "Window", "Driver", "Driver", "Passenger", "Rear L", "Rear R", "All"),
             ParamDef.integer("percent", "Open (%), 0 closes; same height on all", 0, 100, "0")),
+    AWAY_LOCK("away_lock", "Walk-away lock on or off",
+            ParamDef.choice("state", "Walk-away lock", "Off", "On", "Off")),
+    SENTRY("sentry", "Sentry mode on or off",
+            ParamDef.choice("state", "Sentry mode", "On", "On", "Off")),
     CHARGE_UNLOCK("charge_auto_unlock", "Charge-port auto-unlock on or off",
             ParamDef.choice("state", "Auto-unlock when charging ends", "On", "On", "Off")),
     SET_PROFILE("set_profile", "Switch driver profile or sub profile",
             ParamDef.choice("profile", "Driver profile", Profiles.KEEP, Profiles.withKeep(Profiles.PROFILE_CHOICES)),
             ParamDef.choice("sub", "Sub profile", Profiles.KEEP, Profiles.withKeep(Profiles.SUB_CHOICES))),
+    BLIND_AUTO_CLOSE("blind_auto_close", "Close sun blind with windows on or off",
+            ParamDef.choice("state", "Close sun blind when closing all windows", "On", "On", "Off")),
+    SUNSHADE("sunshade", "Open or close the sunshade",
+            ParamDef.integer("percent", "Open (%), 0 closes", 0, 100, "0")),
+    REGEN("regen", "Set energy regeneration",
+            ParamDef.choice("level", "Energy regeneration", DriveSetting.STRONG, DriveSetting.STANDARD,
+                    DriveSetting.STRONG)),
+    ONE_PEDAL("one_pedal", "One-pedal driving on or off",
+            ParamDef.choice("state", "One-pedal driving", "On", "On", "Off")),
+    RULE_SWITCH("rule_switch", "Turn rules on or off",
+            ParamDef.rules("rules", "Rules"),
+            ParamDef.choice("state", "Set it", "Off", "On", "Off", "Toggle")),
     WEBHOOK("webhook", "Call a web address (webhook)",
             ParamDef.url("url", "Address", "http://homeassistant.local:8123/api/webhook/..."),
             ParamDef.choice("method", "Method", "POST", "POST", "GET"));
@@ -43,7 +59,8 @@ public enum ActionType {
     /** True if the action talks to the car, so it needs the car's own interface. */
     public boolean needsCar() {
         return this == SET_DRIVE_MODE || this == PASSENGER_CLIMATE || this == TAILGATE
-                || this == WINDOWS || this == CHARGE_UNLOCK || this == SET_PROFILE;
+                || this == WINDOWS || this == CHARGE_UNLOCK || this == SET_PROFILE || this == SUNSHADE
+                || this == REGEN || this == ONE_PEDAL || this == AWAY_LOCK || this == SENTRY || this == BLIND_AUTO_CLOSE;
     }
 
     public ParamDef[] params() {

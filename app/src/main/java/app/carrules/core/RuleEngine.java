@@ -23,6 +23,7 @@ public final class RuleEngine {
 
     private final Map<String, LocalDateTime> lastRun = new HashMap<String, LocalDateTime>();
     private final Map<String, String> lastKey = new HashMap<String, String>();
+    private final Temperature.Latch temperatureLatch = new Temperature.Latch();
 
     public RuleEngine(Supplier<List<Rule>> rules, Ports.ActionRunner runner, Ports.Signals signals,
                       Ports.EventLog log, Ports.Clock clock, Ports.Scheduler scheduler) {
@@ -119,6 +120,19 @@ public final class RuleEngine {
     }
 
     private boolean triggerMatches(Rule rule, TriggerEvent event) {
+        if (rule.trigger == TriggerType.TEMP_ABOVE || rule.trigger == TriggerType.TEMP_BELOW) {
+            String want = rule.triggerParams.get("where");
+            if (want == null || !want.trim().equalsIgnoreCase(Temperature.where(event.value))) return false;
+            Float now = Temperature.reading(event.value);
+            int degrees;
+            try {
+                degrees = Integer.parseInt(rule.triggerParams.get("degrees").trim());
+            } catch (NumberFormatException | NullPointerException e) {
+                return false;
+            }
+            return Temperature.valid(now) && temperatureLatch.fire(rule.id,
+                    rule.trigger == TriggerType.TEMP_ABOVE, degrees, now);
+        }
         if (rule.trigger == TriggerType.TIME_OF_DAY) {
             String want = rule.triggerParams.get("time");
             return want != null && want.trim().equals(event.value);
@@ -185,9 +199,53 @@ public final class RuleEngine {
                 if (autoUnlock == null) return "charge-port auto-unlock setting unknown (vehicle signals not available)";
                 boolean wantOn = condition == ConditionType.CHARGE_UNLOCK_ON;
                 return autoUnlock == wantOn ? null : (autoUnlock ? "charge-port auto-unlock is on" : "charge-port auto-unlock is off");
+            case SUNSHADE_OPEN:
+            case SUNSHADE_CLOSED:
+                Boolean shadeOpen = signals.sunshadeOpen();
+                if (shadeOpen == null) return "sunshade position unknown (vehicle signals not available)";
+                boolean wantShadeOpen = condition == ConditionType.SUNSHADE_OPEN;
+                return shadeOpen == wantShadeOpen ? null : (shadeOpen ? "the sunshade is open" : "the sunshade is closed");
+            case TEMP_ABOVE:
+            case TEMP_BELOW: {
+                String where = params == null ? null : params.get("where");
+                if (where == null || where.trim().isEmpty()) where = Temperature.CABIN;
+                Float now = signals.temperature(where.trim());
+                if (!Temperature.valid(now)) return where.trim().toLowerCase(java.util.Locale.ROOT)
+                        + " temperature unknown (vehicle signals not available)";
+                int degrees;
+                try {
+                    degrees = Integer.parseInt(params.get("degrees").trim());
+                } catch (NumberFormatException | NullPointerException e) {
+                    return "the temperature is not set up correctly";
+                }
+                boolean above = condition == ConditionType.TEMP_ABOVE;
+                boolean ok = above ? now > degrees : now < degrees;
+                return ok ? null : where.trim().toLowerCase(java.util.Locale.ROOT) + " temperature is " + now
+                        + "\u00b0C";
+            }
+            case SENTRY_ON:
+            case SENTRY_OFF:
+                Boolean sentry = signals.sentryOn();
+                if (sentry == null) return "sentry mode unknown (vehicle signals not available)";
+                boolean wantSentry = condition == ConditionType.SENTRY_ON;
+                return sentry == wantSentry ? null : (sentry ? "sentry mode is on" : "sentry mode is off");
+            case RULE_STATE:
+                return checkRuleState(params);
             default:
                 return "unknown condition";
         }
+    }
+
+    private String checkRuleState(Map<String, String> params) {
+        String id = params == null ? null : params.get("rule");
+        if (id == null || id.trim().isEmpty()) return "the rule to check is not picked";
+        boolean wantOn = !"Off".equalsIgnoreCase(params.get("state") == null ? "" : params.get("state").trim());
+        for (Rule other : rules.get()) {
+            if (!other.id.equals(id.trim())) continue;
+            if (other.enabled == wantOn) return null;
+            return "rule \"" + other.name + "\" is " + (other.enabled ? "on" : "off");
+        }
+        return "the rule to check no longer exists";
     }
 
     private String checkProfile(ConditionType condition, Map<String, String> params) {

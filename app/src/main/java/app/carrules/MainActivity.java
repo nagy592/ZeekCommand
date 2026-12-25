@@ -15,6 +15,7 @@ import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
+import android.view.DragEvent;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -29,6 +30,7 @@ import app.carrules.core.ActionType;
 import app.carrules.core.ConditionType;
 import app.carrules.core.PassengerClimate;
 import app.carrules.core.Rule;
+import app.carrules.core.TileSlots;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -43,6 +45,16 @@ public class MainActivity extends Activity implements CarLink.Listener {
     private static final int PER_PAGE = COLUMNS * ROWS;
 
     private RuleStore store;
+    /** Where each tile sits: slot number (page * PER_PAGE + cell) to rule id. */
+    private java.util.TreeMap<Integer, String> layout = new java.util.TreeMap<Integer, String>();
+    /** The tile being dragged, the slot it came from, and whether it has been over another slot yet. */
+    private String draggingId;
+    private int dragOrigin = -1;
+    private boolean dragMoved;
+    /** Redraws the tiles when a rule's action turns rules on or off while this screen is showing. */
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener rulesChanged = (prefs, key) -> {
+        if (RuleStore.isRulesKey(key)) refresh();
+    };
     private AppSettings settings;
     private Palette p;
     private String look;
@@ -152,6 +164,7 @@ public class MainActivity extends Activity implements CarLink.Listener {
             return;
         }
         CarLink.get(this).addListener(this);
+        store.listen(rulesChanged);
         refresh();
         AutomationService.refreshButton();
         // A service started a moment ago reports "running" shortly after.
@@ -163,6 +176,7 @@ public class MainActivity extends Activity implements CarLink.Listener {
         handler.removeCallbacks(hideMenuTask);
         handler.removeCallbacks(refreshServiceTask);
         CarLink.get(this).removeListener(this);
+        store.unlisten(rulesChanged);
         super.onPause();
     }
 
@@ -179,6 +193,9 @@ public class MainActivity extends Activity implements CarLink.Listener {
     private void refresh() {
         rules.clear();
         rules.addAll(store.load());
+        List<String> ids = new ArrayList<String>();
+        for (Rule r : rules) ids.add(r.id);
+        layout = TileSlots.layout(ids, TileSlots.decode(slotPrefs().getString("slots", "")));
         int pages = pageCount();
         if (page >= pages) page = pages - 1;
         if (page < 0) page = 0;
@@ -190,7 +207,7 @@ public class MainActivity extends Activity implements CarLink.Listener {
     }
 
     private int pageCount() {
-        return Math.max(1, (rules.size() + PER_PAGE - 1) / PER_PAGE);
+        return TileSlots.pages(layout, PER_PAGE);
     }
 
     private void buildGrid() {
@@ -211,13 +228,10 @@ public class MainActivity extends Activity implements CarLink.Listener {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             for (int c = 0; c < COLUMNS; c++) {
-                int index = first + r * COLUMNS + c;
-                View cell;
-                if (index < rules.size()) {
-                    cell = tileFor(rules.get(index));
-                } else {
-                    cell = new Space(this);
-                }
+                int slot = first + r * COLUMNS + c;
+                Rule here = ruleById(layout.get(slot));
+                View cell = here != null ? tileFor(here, slot) : new View(this);
+                cell.setOnDragListener(dropTarget(slot, here == null));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
                 lp.setMargins(gap, 0, gap, 0);
                 row.addView(cell, lp);
@@ -229,14 +243,82 @@ public class MainActivity extends Activity implements CarLink.Listener {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    private View tileFor(final Rule rule) {
+    private Rule ruleById(String id) {
+        if (id == null) return null;
+        for (Rule r : rules) {
+            if (r.id.equals(id)) return r;
+        }
+        return null;
+    }
+
+    private android.content.SharedPreferences slotPrefs() {
+        return getSharedPreferences("tile_layout", MODE_PRIVATE);
+    }
+
+    /**
+     * Every cell of the grid, empty or not, takes a dragged tile. Dropped on another cell it moves there (two
+     * tiles swap); let go where it started without having moved, it does what holding it used to do.
+     */
+    private View.OnDragListener dropTarget(final int slot, final boolean empty) {
+        return (v, event) -> {
+            switch (event.getAction()) {
+                case DragEvent.ACTION_DRAG_STARTED:
+                    if (draggingId == null) return false;
+                    if (empty) v.setBackground(Ui.box(this, 0x00000000, p.line, 1f, 10));
+                    return true;
+                case DragEvent.ACTION_DRAG_ENTERED:
+                    if (slot != dragOrigin) dragMoved = true;
+                    if (empty) v.setBackground(Ui.box(this, 0x00000000, p.accent, 2f, 10));
+                    v.setAlpha(slot == dragOrigin ? 0.3f : 0.6f);
+                    return true;
+                case DragEvent.ACTION_DRAG_EXITED:
+                    v.setAlpha(slot == dragOrigin ? 0.3f : 1f);
+                    if (empty) v.setBackground(Ui.box(this, 0x00000000, p.line, 1f, 10));
+                    return true;
+                case DragEvent.ACTION_DROP:
+                    finishDrop(slot);
+                    return true;
+                case DragEvent.ACTION_DRAG_ENDED:
+                    if (draggingId != null) {
+                        // Let go outside the grid: nothing changes.
+                        draggingId = null;
+                        handler.post(this::refresh);
+                    }
+                    return true;
+                default:
+                    return true;
+            }
+        };
+    }
+
+    private void finishDrop(int slot) {
+        String id = draggingId;
+        draggingId = null;
+        Rule rule = ruleById(id);
+        if (rule != null && slot == dragOrigin && !dragMoved) {
+            handler.post(this::refresh);
+            if (rule.action == ActionType.PASSENGER_CLIMATE) {
+                showClimateQuickMenu(rule);
+            } else {
+                openEditor(rule.id);
+            }
+            return;
+        }
+        if (rule != null && slot != dragOrigin) {
+            slotPrefs().edit().putString("slots", TileSlots.encode(TileSlots.move(layout, id, slot))).apply();
+        }
+        handler.post(this::refresh);
+    }
+
+    private View tileFor(final Rule rule, final int slot) {
         int conditionCount = (rule.condition != ConditionType.ALWAYS ? 1 : 0) + rule.extras.size();
         TileView tile = new TileView(this, p,
                 Words.actionIcon(rule.action),
                 Words.isAutoName(rule.name) ? Words.triggerLine(rule) : rule.name,
                 rule.enabled,
                 conditionCount,
-                edit);
+                edit,
+                settings.tileColoursEnabled() ? settings.tileColour(rule.id) : 0);
         tile.setOnClickListener(v -> {
             if (edit) {
                 if (ParkGate.check(this)) openEditor(rule.id);
@@ -249,11 +331,22 @@ public class MainActivity extends Activity implements CarLink.Listener {
         });
         tile.setOnLongClickListener(v -> {
             if (!ParkGate.check(this)) return true;
-            if (rule.action == ActionType.PASSENGER_CLIMATE) {
-                showClimateQuickMenu(rule);
-            } else {
-                openEditor(rule.id);
+            // Hold, then drag to any cell to move the tile; let go without moving to edit it (see dropTarget).
+            draggingId = rule.id;
+            dragOrigin = slot;
+            dragMoved = false;
+            boolean started = v.startDragAndDrop(android.content.ClipData.newPlainText("tile", rule.id),
+                    new View.DragShadowBuilder(v), rule.id, 0);
+            if (!started) {
+                draggingId = null;
+                if (rule.action == ActionType.PASSENGER_CLIMATE) {
+                    showClimateQuickMenu(rule);
+                } else {
+                    openEditor(rule.id);
+                }
+                return true;
             }
+            v.setAlpha(0.3f);
             return true;
         });
         return tile;

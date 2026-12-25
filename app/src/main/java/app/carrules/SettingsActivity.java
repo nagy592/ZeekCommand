@@ -24,11 +24,11 @@ import android.widget.Toast;
 public class SettingsActivity extends Activity {
     private static final String STATE_SCROLL = "scroll";
     // The first is "no own colour": the built-in green.
-    private static final int[] SWATCHES = {
+    static final int[] SWATCHES = {
         AppSettings.ACCENT_DEFAULT, 0xFFE5484D, 0xFFF97316, 0xFFFFD60A,
         0xFF22C55E, 0xFF3B82F6, 0xFF8B5CF6, 0xFFEC4899
     };
-    private static final String[] SWATCH_NAMES = {
+    static final String[] SWATCH_NAMES = {
         "Default green", "Red", "Orange", "Yellow", "Leaf green", "Blue", "Purple", "Pink"
     };
 
@@ -69,6 +69,7 @@ public class SettingsActivity extends Activity {
         column.setOrientation(LinearLayout.VERTICAL);
         column.setPadding(0, Ui.dp(this, 12), 0, 0);
         column.addView(colourCard());
+        column.addView(tileColourCard());
         column.addView(modeCard());
         column.addView(buttonCard());
         column.addView(bootCard());
@@ -322,6 +323,16 @@ public class SettingsActivity extends Activity {
                 + "you did for Zeekr Shortcut.", Toast.LENGTH_LONG).show();
     }
 
+    private View tileColourCard() {
+        LinearLayout card = Ui.card(this, p);
+        card.addView(Ui.heading(this, p, "TILE COLOURS"));
+        addChoice(card, new String[] {"ON", "OFF"}, settings.tileColoursEnabled() ? 0 : 1,
+                index -> settings.setTileColoursEnabled(index == 0));
+        card.addView(help("When ON, each rule can have its own tile colour, picked in the rule editor. "
+                + "When OFF, every tile uses the colour scheme above (picked colours are kept for later)."));
+        return card;
+    }
+
     private View bootCard() {
         LinearLayout card = Ui.card(this, p);
         card.addView(Ui.heading(this, p, "START WITH THE HEAD UNIT"));
@@ -353,7 +364,7 @@ public class SettingsActivity extends Activity {
     private View aboutCard() {
         LinearLayout card = Ui.card(this, p);
         card.addView(Ui.heading(this, p, "ABOUT"));
-        card.addView(help("ZeekCommand 0.10.29\nUnofficial, personal-use software. Rules and settings stay on this device."));
+        card.addView(help("ZeekCommand v0.1.2 Beta\nUnofficial, personal-use software. Rules and settings stay on this device."));
         return card;
     }
 

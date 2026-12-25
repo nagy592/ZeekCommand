@@ -54,6 +54,8 @@ public final class RuleValidator {
                 if ("seat".equals(def.key)) continue;
                 if (def.kind == ParamDef.Kind.CLIMATE) return "Press SAVE CURRENT first.";
                 if (def.kind == ParamDef.Kind.PLACES) return "Press ADD CURRENT LOCATION first.";
+                if (def.kind == ParamDef.Kind.RULE) return "Pick a rule (" + def.label + ").";
+                if (def.kind == ParamDef.Kind.RULES) return "Pick at least one rule.";
                 if (def.required) return def.label + " is required.";
                 continue;
             }

@@ -44,6 +44,9 @@ final class ParamForm {
                 if (current == null) current = PassengerClimate.encode(ClimateStore.load(activity));
                 views.put(def.key, climatePicker(activity, p, container, current,
                         PassengerClimate.Part.from(values == null ? null : values.get("who"))));
+            } else if (def.kind == ParamDef.Kind.RULE || def.kind == ParamDef.Kind.RULES) {
+                views.put(def.key, rulePicker(activity, p, container, current == null ? "" : current,
+                        def.kind == ParamDef.Kind.RULES));
             } else if (def.kind == ParamDef.Kind.PLACES) {
                 views.put(def.key, placesPicker(activity, p, container, current == null ? "" : current));
             } else if (def.kind == ParamDef.Kind.CHOICE) {
@@ -59,7 +62,8 @@ final class ParamForm {
                 final EditText edit = Ui.field(activity, p);
                 if (def.hint != null) edit.setHint(def.hint);
                 if (def.kind == ParamDef.Kind.INT) {
-                    edit.setInputType(InputType.TYPE_CLASS_NUMBER);
+                    edit.setInputType(InputType.TYPE_CLASS_NUMBER
+                            | (def.min < 0 ? InputType.TYPE_NUMBER_FLAG_SIGNED : 0));
                 } else if (def.kind == ParamDef.Kind.URL) {
                     edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
                 }
@@ -84,6 +88,76 @@ final class ParamForm {
                 }
             }
         }
+    }
+
+    /**
+     * The picked rule (or rules) by name, with a button to choose from the saved rules. The ids are in the tag,
+     * separated by commas when several may be picked.
+     */
+    private static View rulePicker(final Activity activity, final Palette p, LinearLayout container, String current,
+            final boolean several) {
+        final TextView shown = Ui.text(activity, "", 13, p.text, false);
+        shown.setTag(current);
+        container.addView(shown);
+        showRules(activity, shown);
+        View pick = Ui.button(activity, p, several ? "PICK RULES" : "PICK RULE", Ui.PRIMARY, v -> {
+            final List<app.carrules.core.Rule> all = new RuleStore(activity).load();
+            if (all.isEmpty()) {
+                shown.setText("There are no saved rules yet.");
+                return;
+            }
+            final String[] names = new String[all.size()];
+            for (int i = 0; i < names.length; i++) names[i] = all.get(i).name;
+            if (!several) {
+                new android.app.AlertDialog.Builder(activity)
+                        .setTitle("Pick a rule")
+                        .setItems(names, (d, which) -> {
+                            shown.setTag(all.get(which).id);
+                            showRules(activity, shown);
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show();
+                return;
+            }
+            final boolean[] checked = new boolean[all.size()];
+            java.util.Set<String> picked = new java.util.HashSet<String>(
+                    java.util.Arrays.asList(((String) shown.getTag()).split(",")));
+            for (int i = 0; i < checked.length; i++) checked[i] = picked.contains(all.get(i).id);
+            new android.app.AlertDialog.Builder(activity)
+                    .setTitle("Pick the rules")
+                    .setMultiChoiceItems(names, checked, (d, which, isChecked) -> checked[which] = isChecked)
+                    .setPositiveButton("OK", (d, w) -> {
+                        StringBuilder ids = new StringBuilder();
+                        for (int i = 0; i < checked.length; i++) {
+                            if (!checked[i]) continue;
+                            if (ids.length() > 0) ids.append(',');
+                            ids.append(all.get(i).id);
+                        }
+                        shown.setTag(ids.toString());
+                        showRules(activity, shown);
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        });
+        container.addView(pick);
+        return shown;
+    }
+
+    private static void showRules(Activity activity, TextView shown) {
+        String ids = (String) shown.getTag();
+        if (ids == null || ids.trim().isEmpty()) {
+            shown.setText("None picked yet.");
+            return;
+        }
+        RuleStore store = new RuleStore(activity);
+        StringBuilder text = new StringBuilder();
+        for (String id : ids.split(",")) {
+            if (id.trim().isEmpty()) continue;
+            app.carrules.core.Rule r = store.find(id.trim());
+            if (text.length() > 0) text.append('\n');
+            text.append("\u2022 ").append(r == null ? "(a deleted rule)" : r.name);
+        }
+        shown.setText(text.toString());
     }
 
     /** The rule's places, each removable, and a button that adds where the car is now. The text is in the tag. */
@@ -283,7 +357,8 @@ final class ParamForm {
         for (ParamDef def : defs) {
             View view = views.get(def.key);
             String value;
-            if (def.kind == ParamDef.Kind.CLIMATE || def.kind == ParamDef.Kind.PLACES) {
+            if (def.kind == ParamDef.Kind.CLIMATE || def.kind == ParamDef.Kind.PLACES
+                    || def.kind == ParamDef.Kind.RULE || def.kind == ParamDef.Kind.RULES) {
                 value = (String) view.getTag();
             } else if (view instanceof Ui.Segmented) {
                 int index = ((Ui.Segmented) view).selected();

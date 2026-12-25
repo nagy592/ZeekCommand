@@ -79,6 +79,19 @@ final class RuleStore {
         prefs.edit().putString(KEY_RULES, array.toString()).apply();
     }
 
+    /** Calls back (on the main thread) whenever the saved rules change, for example from a rule's action. */
+    void listen(SharedPreferences.OnSharedPreferenceChangeListener listener) {
+        prefs.registerOnSharedPreferenceChangeListener(listener);
+    }
+
+    void unlisten(SharedPreferences.OnSharedPreferenceChangeListener listener) {
+        prefs.unregisterOnSharedPreferenceChangeListener(listener);
+    }
+
+    static boolean isRulesKey(String key) {
+        return KEY_RULES.equals(key);
+    }
+
     boolean autostart() {
         return prefs.getBoolean(KEY_AUTOSTART, true);
     }

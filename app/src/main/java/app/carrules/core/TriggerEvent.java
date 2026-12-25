@@ -49,6 +49,11 @@ public final class TriggerEvent {
         return new TriggerEvent(type, window, null);
     }
 
+    /** A temperature reading; the value is where and the degrees, see Temperature. */
+    public static TriggerEvent temperature(TriggerType type, String where, float reading) {
+        return new TriggerEvent(type, Temperature.eventValue(where, reading), null);
+    }
+
     public static TriggerEvent time(LocalDateTime now) {
         return new TriggerEvent(TriggerType.TIME_OF_DAY, now.format(HH_MM), now.format(DAY_MINUTE));
     }

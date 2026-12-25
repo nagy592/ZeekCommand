@@ -2,7 +2,7 @@ package app.carrules.core;
 
 /** Describes one editable parameter of a trigger, condition or action. */
 public final class ParamDef {
-    public enum Kind { TEXT, TIME, INT, URL, CHOICE, CLIMATE, PLACES }
+    public enum Kind { TEXT, TIME, INT, URL, CHOICE, CLIMATE, PLACES, RULE, RULES }
 
     public final String key;
     public final String label;
@@ -51,6 +51,16 @@ public final class ParamDef {
     /** Saved places, stored in the rule as text. */
     public static ParamDef places(String key, String label) {
         return new ParamDef(key, label, null, Kind.PLACES, null, true, null, 0, 0);
+    }
+
+    /** One of the saved rules, stored by its id. */
+    public static ParamDef rule(String key, String label) {
+        return new ParamDef(key, label, null, Kind.RULE, null, true, null, 0, 0);
+    }
+
+    /** Several of the saved rules, stored as their ids separated by commas. */
+    public static ParamDef rules(String key, String label) {
+        return new ParamDef(key, label, null, Kind.RULES, null, true, null, 0, 0);
     }
 
     public static ParamDef choice(String key, String label, String defaultValue, String... choices) {

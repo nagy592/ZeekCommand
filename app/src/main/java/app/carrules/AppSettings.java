@@ -78,6 +78,28 @@ final class AppSettings {
         prefs.edit().putInt(KEY_BUTTON_X, x).putInt(KEY_BUTTON_Y, y).apply();
     }
 
+    /** Whether each tile may have its own colour (picked in the rule editor). Off: all tiles use the scheme. */
+    boolean tileColoursEnabled() {
+        return prefs.getBoolean("tile_colours", true);
+    }
+
+    void setTileColoursEnabled(boolean value) {
+        prefs.edit().putBoolean("tile_colours", value).apply();
+    }
+
+    /** A rule's own tile colour, or ACCENT_DEFAULT for the scheme's colour. */
+    int tileColour(String ruleId) {
+        return prefs.getInt("tile_colour_" + ruleId, ACCENT_DEFAULT);
+    }
+
+    void setTileColour(String ruleId, int colour) {
+        if (colour == ACCENT_DEFAULT) {
+            prefs.edit().remove("tile_colour_" + ruleId).apply();
+        } else {
+            prefs.edit().putInt("tile_colour_" + ruleId, colour).apply();
+        }
+    }
+
     int menuSeconds() {
         int value = prefs.getInt(KEY_MENU_SECONDS, MENU_DEFAULT);
         return Math.max(MENU_MIN, Math.min(MENU_MAX, value));

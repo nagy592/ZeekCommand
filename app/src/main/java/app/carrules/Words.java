@@ -56,7 +56,12 @@ final class Words {
                 return Icons.DOOR;
             case WINDOW_OPENED:
             case WINDOW_CLOSED:
+            case SUNSHADE_OPENED:
+            case SUNSHADE_CLOSED:
                 return Icons.WINDOW;
+            case TEMP_ABOVE:
+            case TEMP_BELOW:
+                return Icons.THERMO;
             case CAR_LOCKED:
             case CAR_UNLOCKED:
                 return Icons.LOCK;
@@ -80,7 +85,17 @@ final class Words {
                 return Icons.DOOR;
             case WINDOW_IS_OPEN:
             case WINDOW_IS_CLOSED:
+            case SUNSHADE_OPEN:
+            case SUNSHADE_CLOSED:
                 return Icons.WINDOW;
+            case RULE_STATE:
+                return Icons.LIST;
+            case SENTRY_ON:
+            case SENTRY_OFF:
+                return Icons.LOCK;
+            case TEMP_ABOVE:
+            case TEMP_BELOW:
+                return Icons.THERMO;
             case CAR_IS_LOCKED:
             case CAR_IS_UNLOCKED:
                 return Icons.LOCK;
@@ -114,9 +129,19 @@ final class Words {
             case TAILGATE:
                 return Icons.TAILGATE;
             case WINDOWS:
+            case SUNSHADE:
+            case BLIND_AUTO_CLOSE:
                 return Icons.WINDOW;
+            case REGEN:
+            case ONE_PEDAL:
+                return Icons.WHEEL;
+            case RULE_SWITCH:
+                return Icons.LIST;
             case CHARGE_UNLOCK:
                 return Icons.LOCK_AUTO;
+            case AWAY_LOCK:
+            case SENTRY:
+                return Icons.LOCK;
             case NOTIFY:
                 return Icons.CHAT;
             case WEBHOOK:
@@ -188,6 +213,14 @@ final class Words {
                 return "WINDOW OPENS";
             case WINDOW_CLOSED:
                 return "WINDOW CLOSES";
+            case TEMP_ABOVE:
+                return "TEMP ABOVE";
+            case TEMP_BELOW:
+                return "TEMP BELOW";
+            case SUNSHADE_OPENED:
+                return "SUNSHADE OPENS";
+            case SUNSHADE_CLOSED:
+                return "SUNSHADE CLOSES";
             case CAR_LOCKED:
                 return "CAR LOCKS";
             case CAR_UNLOCKED:
@@ -231,6 +264,20 @@ final class Words {
                 return "AUTO-UNLOCK ON";
             case CHARGE_UNLOCK_OFF:
                 return "AUTO-UNLOCK OFF";
+            case SUNSHADE_OPEN:
+                return "SUNSHADE OPEN";
+            case SUNSHADE_CLOSED:
+                return "SUNSHADE CLOSED";
+            case RULE_STATE:
+                return "RULE ON/OFF";
+            case TEMP_ABOVE:
+                return "TEMP ABOVE";
+            case TEMP_BELOW:
+                return "TEMP BELOW";
+            case SENTRY_ON:
+                return "SENTRY ON";
+            case SENTRY_OFF:
+                return "SENTRY OFF";
             default:
                 return c.label.toUpperCase(Locale.ROOT);
         }
@@ -260,6 +307,20 @@ final class Words {
                 return "WINDOWS";
             case CHARGE_UNLOCK:
                 return "CHARGE PORT";
+            case SUNSHADE:
+                return "SUNSHADE";
+            case BLIND_AUTO_CLOSE:
+                return "AUTO BLIND";
+            case REGEN:
+                return "REGEN";
+            case ONE_PEDAL:
+                return "ONE-PEDAL";
+            case RULE_SWITCH:
+                return "RULES ON/OFF";
+            case AWAY_LOCK:
+                return "WALK-AWAY LOCK";
+            case SENTRY:
+                return "SENTRY";
             default:
                 return a.label.toUpperCase(Locale.ROOT);
         }
@@ -316,6 +377,14 @@ final class Words {
                 return "Screen turns on";
             case POWER_CONNECTED:
                 return "Head unit gets power";
+            case TEMP_ABOVE:
+                return "Rises above";
+            case TEMP_BELOW:
+                return "Falls below";
+            case SUNSHADE_OPENED:
+                return "Opens";
+            case SUNSHADE_CLOSED:
+                return "Closes";
             default:
                 return t.label;
         }
@@ -336,6 +405,20 @@ final class Words {
                 return "Windows";
             case CHARGE_UNLOCK:
                 return "Charge port auto-unlock";
+            case SUNSHADE:
+                return "Sunshade";
+            case BLIND_AUTO_CLOSE:
+                return "Close blind with windows";
+            case REGEN:
+                return "Energy regeneration";
+            case ONE_PEDAL:
+                return "One-pedal driving";
+            case RULE_SWITCH:
+                return "Turn rules on or off";
+            case AWAY_LOCK:
+                return "Walk-away lock";
+            case SENTRY:
+                return "Sentry mode";
             case LAUNCH_APP:
                 return "Open an app";
             case SET_VOLUME:
@@ -367,6 +450,13 @@ final class Words {
         }
         if (rule.trigger == TriggerType.PASSENGER_SEATED || rule.trigger == TriggerType.PASSENGER_LEFT) {
             return Seats.line(rule.triggerParams.get("seat"), rule.trigger == TriggerType.PASSENGER_SEATED, true);
+        }
+        if (rule.trigger == TriggerType.TEMP_ABOVE || rule.trigger == TriggerType.TEMP_BELOW) {
+            String where = rule.triggerParams.get("where");
+            String degrees = rule.triggerParams.get("degrees");
+            return (where == null ? "CABIN" : where.trim().toUpperCase(Locale.ROOT))
+                    + (rule.trigger == TriggerType.TEMP_ABOVE ? " ABOVE " : " BELOW ")
+                    + (degrees == null ? "?" : degrees.trim()) + "\u00b0";
         }
         if (rule.trigger == TriggerType.PROFILE_SWITCHED) {
             String n = rule.triggerParams.get("profile");
@@ -447,6 +537,16 @@ final class Words {
                 return "PROFILE " + shown(params.get("profile")) + " IS ON";
             case SUBPROFILE_IS:
                 return "SUB PROFILE " + shown(params.get("sub")) + " IS ON";
+            case TEMP_ABOVE:
+            case TEMP_BELOW: {
+                String where = params.get("where");
+                String degrees = params.get("degrees");
+                return (where == null ? "CABIN" : where.trim().toUpperCase(Locale.ROOT))
+                        + (c == ConditionType.TEMP_ABOVE ? " ABOVE " : " BELOW ")
+                        + (degrees == null ? "?" : degrees.trim()) + "\u00b0";
+            }
+            case RULE_STATE:
+                return "A RULE IS " + ("Off".equalsIgnoreCase(params.get("state")) ? "OFF" : "ON");
             default:
                 return condition(c);
         }
@@ -509,6 +609,40 @@ final class Words {
             case CHARGE_UNLOCK: {
                 Boolean on = ChargeUnlock.wanted(rule.actionParams.get("state"));
                 return on == null ? "CHARGE PORT" : "PORT AUTO-UNLOCK " + (on ? "ON" : "OFF");
+            }
+            case SUNSHADE: {
+                String percent = rule.actionParams.get("percent");
+                if (percent == null || percent.trim().isEmpty() || percent.trim().equals("0")) return "CLOSE SUNSHADE";
+                if (percent.trim().equals("100")) return "OPEN SUNSHADE";
+                return "SUNSHADE " + percent.trim() + "%";
+            }
+            case REGEN: {
+                String level = rule.actionParams.get("level");
+                return level == null || level.trim().isEmpty() ? "REGEN" : "REGEN " + level.trim().toUpperCase(Locale.ROOT);
+            }
+            case ONE_PEDAL: {
+                Boolean on = ChargeUnlock.wanted(rule.actionParams.get("state"));
+                return on == null ? "ONE-PEDAL" : "ONE-PEDAL " + (on ? "ON" : "OFF");
+            }
+            case BLIND_AUTO_CLOSE: {
+                Boolean on = ChargeUnlock.wanted(rule.actionParams.get("state"));
+                return on == null ? "AUTO BLIND" : "AUTO BLIND " + (on ? "ON" : "OFF");
+            }
+            case SENTRY: {
+                Boolean on = ChargeUnlock.wanted(rule.actionParams.get("state"));
+                return on == null ? "SENTRY" : "SENTRY " + (on ? "ON" : "OFF");
+            }
+            case AWAY_LOCK: {
+                Boolean on = ChargeUnlock.wanted(rule.actionParams.get("state"));
+                return on == null ? "WALK-AWAY LOCK" : "WALK-AWAY LOCK " + (on ? "ON" : "OFF");
+            }
+            case RULE_SWITCH: {
+                String ids = rule.actionParams.get("rules");
+                int count = 0;
+                if (ids != null) for (String id : ids.split(",")) if (!id.trim().isEmpty()) count++;
+                String state = rule.actionParams.get("state");
+                String verb = "Toggle".equalsIgnoreCase(state) ? "TOGGLE" : "Off".equalsIgnoreCase(state) ? "OFF" : "ON";
+                return count == 1 ? "1 RULE " + verb : count + " RULES " + verb;
             }
             case LAUNCH_APP: {
                 String pkg = rule.actionParams.get("package");

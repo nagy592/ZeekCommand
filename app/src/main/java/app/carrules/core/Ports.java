@@ -58,6 +58,21 @@ public final class Ports {
             return null;
         }
 
+        /** The latest reading in degrees C for Temperature.CABIN or Temperature.OUTSIDE, null unknown. */
+        default Float temperature(String where) {
+            return null;
+        }
+
+        /** TRUE if sentry mode is on, FALSE off, null unknown. */
+        default Boolean sentryOn() {
+            return null;
+        }
+
+        /** TRUE if the sunshade is open (however little), FALSE closed, null unknown. */
+        default Boolean sunshadeOpen() {
+            return null;
+        }
+
         /** TRUE locked, FALSE unlocked, null unknown. */
         default Boolean locked() {
             return null;

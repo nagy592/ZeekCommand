@@ -59,6 +59,21 @@ final class VehicleSignals implements Ports.Signals {
     }
 
     @Override
+    public Float temperature(String where) {
+        return link.temperature(where);
+    }
+
+    @Override
+    public Boolean sentryOn() {
+        return link.sentryOn();
+    }
+
+    @Override
+    public Boolean sunshadeOpen() {
+        return link.sunshadeOpen();
+    }
+
+    @Override
     public Boolean locked() {
         return link.doors().isLocked();
     }

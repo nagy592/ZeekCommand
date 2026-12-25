@@ -52,12 +52,53 @@ final class AndroidActionRunner implements Ports.ActionRunner {
                 return CarLink.get(context).setChargeUnlock(p.get("state"));
             case SET_PROFILE:
                 return CarLink.get(context).setProfile(p.get("profile"), p.get("sub"));
+            case SUNSHADE:
+                return CarLink.get(context).setSunshade(Integer.parseInt(p.get("percent").trim()));
+            case REGEN:
+                return CarLink.get(context).setRegen(p.get("level"));
+            case BLIND_AUTO_CLOSE:
+                return CarLink.get(context).setBlindWithWindows(p.get("state"));
+            case SENTRY:
+                return CarLink.get(context).setSentry(p.get("state"));
+            case AWAY_LOCK:
+                return CarLink.get(context).setAwayLock(p.get("state"));
+            case ONE_PEDAL:
+                return CarLink.get(context).setOnePedal(p.get("state"));
+            case RULE_SWITCH:
+                return switchRule(rule, p.get("rules"), p.get("state"));
             case PASSENGER_CLIMATE:
                 return CarLink.get(context).applyPassengerForRule(passengerSettings(p),
                         PassengerClimate.Part.from(p.get("who")));
             default:
                 throw new IllegalStateException("Unknown action");
         }
+    }
+
+    /** Turns the picked rules on, off or each the other way round, as tapping their tiles would. */
+    private String switchRule(Rule self, String ids, String state) {
+        if (ids == null || ids.trim().isEmpty()) throw new IllegalStateException("No rules picked.");
+        boolean toggle = "Toggle".equalsIgnoreCase(state == null ? "" : state.trim());
+        boolean wantOn = !"Off".equalsIgnoreCase(state == null ? "" : state.trim());
+        RuleStore store = new RuleStore(context);
+        StringBuilder done = new StringBuilder();
+        int missing = 0;
+        for (String id : ids.split(",")) {
+            if (id.trim().isEmpty()) continue;
+            Rule target = store.find(id.trim());
+            if (target == null) {
+                missing++;
+                continue;
+            }
+            boolean on = toggle ? !target.enabled : wantOn;
+            if (target.enabled != on) {
+                target.enabled = on;
+                store.upsert(target);
+            }
+            if (done.length() > 0) done.append(", ");
+            done.append('"').append(target.name).append("\" ").append(on ? "on" : "off");
+        }
+        if (done.length() == 0) throw new IllegalStateException("None of the picked rules exist any more.");
+        return done + (missing > 0 ? " (" + missing + " picked rule(s) no longer exist)" : "");
     }
 
     private Map<PassengerClimate.Item, Number> passengerSettings(Map<String, String> p) {

@@ -21,6 +21,8 @@ public final class Menu {
         DOORS("DOORS", TriggerType.DOOR_OPENED, TriggerType.DOOR_CLOSED, TriggerType.CAR_LOCKED,
                 TriggerType.CAR_UNLOCKED),
         WINDOWS("WINDOWS", TriggerType.WINDOW_OPENED, TriggerType.WINDOW_CLOSED),
+        SUNSHADE("SUNSHADE", TriggerType.SUNSHADE_OPENED, TriggerType.SUNSHADE_CLOSED),
+        TEMPERATURE("TEMPERATURE", TriggerType.TEMP_ABOVE, TriggerType.TEMP_BELOW),
         START("START UP", TriggerType.BOOT_COMPLETED, TriggerType.SERVICE_STARTED, TriggerType.SCREEN_ON,
                 TriggerType.POWER_CONNECTED),
         TIME("AT TIME", TriggerType.TIME_OF_DAY),
@@ -49,12 +51,16 @@ public final class Menu {
     }
 
     public enum Then {
-        COMFORT("COMFORT", ActionType.PASSENGER_CLIMATE, ActionType.TAILGATE, ActionType.WINDOWS),
-        DRIVING("DRIVING", ActionType.SET_DRIVE_MODE, ActionType.SET_PROFILE),
+        COMFORT("COMFORT", ActionType.PASSENGER_CLIMATE, ActionType.TAILGATE, ActionType.WINDOWS,
+                ActionType.SUNSHADE, ActionType.BLIND_AUTO_CLOSE),
+        DRIVING("DRIVING", ActionType.SET_DRIVE_MODE, ActionType.REGEN, ActionType.ONE_PEDAL,
+                ActionType.SET_PROFILE),
         ENTERTAINMENT("ENTERTAINMENT", ActionType.LAUNCH_APP, ActionType.SET_VOLUME),
         DATA("DATA", ActionType.NOTIFY, ActionType.WEBHOOK, ActionType.LOG_MESSAGE),
         LIGHTING("LIGHTING"),
-        LOCKS("LOCKS & SECURITY", ActionType.CHARGE_UNLOCK);
+        LOCKS("LOCKS & SECURITY", ActionType.CHARGE_UNLOCK, ActionType.AWAY_LOCK,
+                ActionType.SENTRY),
+        RULES("RULES", ActionType.RULE_SWITCH);
 
         public final String label;
         private final ActionType[] choices;
