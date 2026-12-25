@@ -12,8 +12,8 @@ android {
         // 34 removes the "built for an older version of Android" install warning. The foreground service
         // declares its type in the manifest, which Android 14 requires at this level.
         targetSdk 34
-        versionCode 54
-        versionName '0.10.29'
+        versionCode 65
+        versionName '0.1.2-beta'
     }
 
     // This public copy has no committed signing key, on purpose (see README). Debug builds use
