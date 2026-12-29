@@ -1,3 +1,8 @@
+<img width="321" height="320" alt="ZC" src="https://github.com/user-attachments/assets/a39b2ce8-ea21-4a16-ba2f-901d4c4c1391" />
+
+
+
+
 # ZeekCommand v0.1.2 Beta
 
 A sideloadable Android app for the Zeekr 7X head unit that works like Home Assistant automations: pick a **trigger** (WHEN), an optional **condition** (ONLY IF), and an **action** (THEN) from keyword tiles, and the app runs the action whenever the trigger happens.
