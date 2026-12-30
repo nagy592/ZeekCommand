@@ -184,4 +184,4 @@ To add a trigger, condition, or action: add a value to the matching enum under `
 
 Built by [**nagy592**](https://github.com/nagy592), who owns and tested the car this was built against — every signal, trigger, and action in this repository was found and verified on their own 2026 Zeekr 7X. Development was done collaboratively with [Claude](https://www.anthropic.com/claude) (Anthropic) as a coding assistant: Claude wrote and iterated the code and the diagnostic tooling under the author's direction, and the author ran every real-car test.
 
-Licensed under the [MIT License](LICENSE) — see that file for the full text. In short: do what you like with this code, including in your own projects, commercial or not, as long as you keep the copyright notice. It comes with no warranty, which matters more than usual here given it talks to a real car.
+Licensed under the [MIT License](LICENSE) — see that file for the full text. In short: do what you like with this code, including in your own projects, commercial or not, as long as you keep the copyright notice. It comes with no warranty, which matters more than usual here given it talks to a real car.Test
