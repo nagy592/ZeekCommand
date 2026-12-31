@@ -1,9 +1,4 @@
-<img width="321" height="320" alt="ZC" src="https://github.com/user-attachments/assets/a39b2ce8-ea21-4a16-ba2f-901d4c4c1391" />
-
-
-
-
-# ZeekCommand v0.1.2 Beta
+# ZeekCommand v0.1.3 Beta
 
 A sideloadable Android app for the Zeekr 7X head unit that works like Home Assistant automations: pick a **trigger** (WHEN), an optional **condition** (ONLY IF), and an **action** (THEN) from keyword tiles, and the app runs the action whenever the trigger happens.
 
@@ -15,7 +10,7 @@ This public build is a restricted release: it has the full rule engine below, bu
 
 ## ⚠️ Read before using
 
-- **This app writes to real vehicle systems** (drive mode, energy regeneration, one-pedal driving, windows, sunshade, tailgate, climate, charge-port auto-unlock, walk-away lock, sentry mode, driver profile) using signals that were reverse-engineered, not documented. Some of the values in this repository's findings are explicitly marked as *inferred* or *untested* — see [Findings](#findings--what-is-and-is-not-controllable) below.
+- **This app writes to real vehicle systems** (drive mode, energy regeneration, one-pedal driving, windows, sunshade, passenger seat position, tailgate, climate, charge-port auto-unlock, walk-away lock, sentry mode, driver profile) using signals that were reverse-engineered, not documented. Some of the values in this repository's findings are explicitly marked as *inferred* or *untested* — see [Findings](#findings--what-is-and-is-not-controllable) below.
 - **Test every new rule while parked**, using the rule editor's **TEST NOW** button, before relying on it.
 - The app is built so that anything which changes the car only runs while the gear is in **P**, and a rule's condition fails safe (blocks the action) if a signal cannot be read — but this is a personal project, not an audited safety system. Use at your own risk.
 - Tested on one car: a 2026 Zeekr 7X, right-hand drive (New Zealand), head-unit software V2.1.2. Behaviour may differ on other cars, markets, or software versions.
@@ -37,7 +32,8 @@ This public build is a restricted release: it has the full rule engine below, bu
 | Time of day, network connected | Sunshade open or closed | Write a log entry |
 | Sunshade opens or closes | Cabin or outside temperature above / below N °C | Sunshade: open to a percentage (0 closes) |
 | Cabin or outside temperature rises above / falls below N °C | Sentry mode on or off | Energy regeneration (Standard / Strong) |
-| | Another rule is on or off | One-pedal driving on or off |
+| Speed rises above / falls below N km/h (beta, see below) | Another rule is on or off | One-pedal driving on or off |
+| | Speed above / below N km/h (beta) | Passenger seat to saved position 1, 2 or 3 |
 | | | Walk-away lock on or off |
 | | | Sentry mode on or off |
 | | | "Close sun blind when closing all windows" on or off |
@@ -51,6 +47,13 @@ This is the part the author specifically wanted shared: a record of what was fou
 
 ### Confirmed working (shipped as rule triggers/conditions/actions)
 Everything in the table above has either been used directly on the car, or — for a few newer additions — built the same way as something already confirmed and is flagged "untested" in the app itself until its first real-car test. The rule editor's **TEST NOW** button is the way to confirm any individual rule.
+
+Added in v0.1.3 (31 Dec 2026):
+
+- **Passenger seat preset** — `SETTING_FUNC_SEAT_SWITCH_MODULE_MEMBER` 0x2d490f00, zone 0x4 (passenger), values 1 / 2 / 3: moves the front passenger seat to one of its three saved positions. Read both ways and written from the app with the car in P. Switching driver profile also recalls that profile's own passenger preset, so a rule may be overridden by a profile change. The preset names you type in the seat menu (for example a person's name) are kept in the seat app's private storage and cannot be read by another app.
+- **Speed trigger and condition (beta)** — road speed from the sensor `SENSOR_TYPE_CAR_SPEED` 0x00100100 (`getSensorLatestValue`, reads 0 when parked). A speed trigger fires once when its number is crossed, then waits for one of two things before it can fire again: a **reset limit** in km/h, or the next journey (after the car is locked, or the head unit starts again). For "rises above", the reset limit is 70 % of the set speed or lower: "above 90" fills in 63 km/h, and the field will not take more. For "falls below", it is at least 50 % over the set speed: "below 50" fills in 75 km/h, and a lower number is raised to that. A "falls below" rule never fires just because the car is standing still at start-up. **Not yet confirmed on a drive:** the sensor's unit (km/h or metres per second) is still to be checked, so treat speed rules as untested until a later release says otherwise.
+- **One tile per kind of condition:** the temperature, sunshade and sentry conditions each became one choice with a sub-choice (above/below, open/closed, on/off); old rules are converted automatically.
+- **New tile look ("Glow")**: frameless tiles where the rule's colour glows in a circle from behind its icon and fades out before it reaches any edge, with a bold name. A tile that is off drops back to a faint grey plate. Follows the dark/light display mode.
 
 Added in v0.1.2, each read both ways and written from the app with the car in P (25 Dec 2026):
 
@@ -112,7 +115,7 @@ A handful of HVAC and seat settings (power, A/C, temperature, fan speed, seat he
 
 ## How the screen works
 
-- The main screen shows only rule tiles, 20 to a page (swipe down for the next page, up to go back). Tap a tile to switch its rule on or off; a tile that is off greys out.
+- The main screen shows only rule tiles, 20 to a page (swipe down for the next page, up to go back). Tap a tile to switch its rule on or off. A tile that is on glows in its colour; a tile that is off greys out.
 - **Hold a tile, then drag** it to any cell of the page (gaps are allowed; dropping on another tile swaps the two). Letting go without moving opens its editor (while parked); a climate tile instead offers a choice between saving the car's current settings or editing the rule.
 - Each rule can have its own **tile colour** (picked in the rule editor); Settings → **TILE COLOURS** switches that on or off for all tiles.
 - Swipe in from the left edge (or tap the small tab) to open the side menu: **NEW**, **EDIT**, **RULES**, **LOG**, **SETTINGS**, the display mode (AUTO / LIGHT / DARK), and the service switch.
@@ -159,7 +162,7 @@ The head unit has to be able to reach Home Assistant — a home-network-only add
 This repository has no committed signing key (see below), so CI only builds an unsigned **debug** APK.
 
 1. Open the repository's **Actions** tab, choose **Build APK**, and **Run workflow**.
-2. When it finishes, open the run and download the `zeekcontrol-debug-apk` artifact — it contains `app-debug.apk`.
+2. When it finishes, open the run and download the `ZeekCommand-v0.1.3-beta-apk` artifact — it contains `app-debug.apk`.
 3. Sideload it the same way as any other APK (App Lab, `adb install`, or similar, depending on how your head unit accepts third-party apps).
 
 Because there's no stable signing key here, **each new build from this repository will have a different debug signature**, so installing a newer build means uninstalling the previous one first — which erases your saved rules. If you want stable, reinstall-over-the-top updates for your own use, generate your own signing key, keep it out of version control (or in a *private* repository with GitHub Actions secrets), and point `signingConfigs` in `app/build.gradle` at it.
@@ -184,4 +187,4 @@ To add a trigger, condition, or action: add a value to the matching enum under `
 
 Built by [**nagy592**](https://github.com/nagy592), who owns and tested the car this was built against — every signal, trigger, and action in this repository was found and verified on their own 2026 Zeekr 7X. Development was done collaboratively with [Claude](https://www.anthropic.com/claude) (Anthropic) as a coding assistant: Claude wrote and iterated the code and the diagnostic tooling under the author's direction, and the author ran every real-car test.
 
-Licensed under the [MIT License](LICENSE) — see that file for the full text. In short: do what you like with this code, including in your own projects, commercial or not, as long as you keep the copyright notice. It comes with no warranty, which matters more than usual here given it talks to a real car.Test
+Licensed under the [MIT License](LICENSE) — see that file for the full text. In short: do what you like with this code, including in your own projects, commercial or not, as long as you keep the copyright notice. It comes with no warranty, which matters more than usual here given it talks to a real car.
