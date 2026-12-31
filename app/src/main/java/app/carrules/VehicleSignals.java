@@ -64,6 +64,11 @@ final class VehicleSignals implements Ports.Signals {
     }
 
     @Override
+    public Float speed() {
+        return link.speed();
+    }
+
+    @Override
     public Boolean sentryOn() {
         return link.sentryOn();
     }

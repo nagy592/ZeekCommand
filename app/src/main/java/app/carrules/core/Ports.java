@@ -63,6 +63,11 @@ public final class Ports {
             return null;
         }
 
+        /** The road speed in km/h from the last few seconds, null unknown. */
+        default Float speed() {
+            return null;
+        }
+
         /** TRUE if sentry mode is on, FALSE off, null unknown. */
         default Boolean sentryOn() {
             return null;

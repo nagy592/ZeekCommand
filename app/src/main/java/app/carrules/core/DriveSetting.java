@@ -32,6 +32,10 @@ public final class DriveSetting {
         void write(int function, int value) throws Exception;
 
         void writeZoned(int function, int zone, int value) throws Exception;
+
+        default Integer readZoned(int function, int zone) throws Exception {
+            return null;
+        }
     }
 
     private DriveSetting() {}
@@ -90,6 +94,30 @@ public final class DriveSetting {
         }
         return set(car, BLIND_WITH_WINDOWS, on ? 1 : 2, before, gear, pause, what, on ? "on" : "off",
                 before == 1 ? "on" : "off");
+    }
+
+    /** The front passenger seat's saved position (1, 2 or 3) in zone 0x4; writing one moves the seat there. */
+    public static final int SEAT_PRESET = 0x2d490f00;
+    public static final int PASSENGER_ZONE = 0x4;
+
+    /** Recalls passenger seat preset 1, 2 or 3. Only in P; no seat check (the rule's own conditions decide). */
+    public static String setPassengerPreset(Car car, String preset, GearState gear, PassengerClimate.Pause pause)
+            throws Exception {
+        int want;
+        try {
+            want = Integer.parseInt(preset == null ? "" : preset.trim());
+        } catch (NumberFormatException e) {
+            want = 0;
+        }
+        if (want < 1 || want > 3) throw new IllegalStateException("The seat preset is not set up correctly.");
+        if (gear != GearState.PARK) throw new IllegalStateException("Not sent: the seat preset is only recalled in P.");
+        car.writeZoned(SEAT_PRESET, PASSENGER_ZONE, want);
+        pause.forTheCarToAct();
+        Integer after = car.readZoned(SEAT_PRESET, PASSENGER_ZONE);
+        if (after == null || after != want) {
+            throw new IllegalStateException("Passenger seat preset DID NOT CHANGE (reads " + after + ")");
+        }
+        return "passenger seat preset " + want;
     }
 
     /** True on, false off, null for any other reading of a 1/0 setting. */

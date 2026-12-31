@@ -24,6 +24,7 @@ public final class RuleEngine {
     private final Map<String, LocalDateTime> lastRun = new HashMap<String, LocalDateTime>();
     private final Map<String, String> lastKey = new HashMap<String, String>();
     private final Temperature.Latch temperatureLatch = new Temperature.Latch();
+    private final Speed.Latch speedLatch = new Speed.Latch();
 
     public RuleEngine(Supplier<List<Rule>> rules, Ports.ActionRunner runner, Ports.Signals signals,
                       Ports.EventLog log, Ports.Clock clock, Ports.Scheduler scheduler) {
@@ -38,6 +39,7 @@ public final class RuleEngine {
     /** Returns how many rules were started by this event. */
     public synchronized int handle(TriggerEvent event) {
         int started = 0;
+        if (event.type == TriggerType.CAR_LOCKED) speedLatch.newJourney();
         for (Rule rule : rules.get()) {
             if (!rule.enabled || rule.trigger != event.type) continue;
             if (!triggerMatches(rule, event)) continue;
@@ -133,6 +135,20 @@ public final class RuleEngine {
             return Temperature.valid(now) && temperatureLatch.fire(rule.id,
                     rule.trigger == TriggerType.TEMP_ABOVE, degrees, now);
         }
+        if (rule.trigger == TriggerType.SPEED_ABOVE || rule.trigger == TriggerType.SPEED_BELOW) {
+            Float now = Speed.reading(event.value);
+            int kmh;
+            try {
+                kmh = Integer.parseInt(rule.triggerParams.get("kmh").trim());
+            } catch (NumberFormatException | NullPointerException e) {
+                return false;
+            }
+            boolean above = rule.trigger == TriggerType.SPEED_ABOVE;
+            float resetAt = Speed.resetAt(above, kmh,
+                    rule.triggerParams.get(above ? Speed.RESET_BELOW : Speed.RESET_ABOVE));
+            return Speed.valid(now) && speedLatch.fire(rule.id, above, kmh,
+                    Speed.isJourney(rule.triggerParams.get("again")), resetAt, now);
+        }
         if (rule.trigger == TriggerType.TIME_OF_DAY) {
             String want = rule.triggerParams.get("time");
             return want != null && want.trim().equals(event.value);
@@ -199,41 +215,57 @@ public final class RuleEngine {
                 if (autoUnlock == null) return "charge-port auto-unlock setting unknown (vehicle signals not available)";
                 boolean wantOn = condition == ConditionType.CHARGE_UNLOCK_ON;
                 return autoUnlock == wantOn ? null : (autoUnlock ? "charge-port auto-unlock is on" : "charge-port auto-unlock is off");
-            case SUNSHADE_OPEN:
-            case SUNSHADE_CLOSED:
+            case SUNSHADE: {
                 Boolean shadeOpen = signals.sunshadeOpen();
                 if (shadeOpen == null) return "sunshade position unknown (vehicle signals not available)";
-                boolean wantShadeOpen = condition == ConditionType.SUNSHADE_OPEN;
+                boolean wantShadeOpen = "Open".equalsIgnoreCase(param(params, "state"));
                 return shadeOpen == wantShadeOpen ? null : (shadeOpen ? "the sunshade is open" : "the sunshade is closed");
-            case TEMP_ABOVE:
-            case TEMP_BELOW: {
-                String where = params == null ? null : params.get("where");
-                if (where == null || where.trim().isEmpty()) where = Temperature.CABIN;
-                Float now = signals.temperature(where.trim());
-                if (!Temperature.valid(now)) return where.trim().toLowerCase(java.util.Locale.ROOT)
-                        + " temperature unknown (vehicle signals not available)";
+            }
+            case TEMPERATURE: {
+                String where = param(params, "where");
+                if (where.isEmpty()) where = Temperature.CABIN;
+                Float now = signals.temperature(where);
+                String place = where.toLowerCase(java.util.Locale.ROOT);
+                if (!Temperature.valid(now)) return place + " temperature unknown (vehicle signals not available)";
                 int degrees;
                 try {
-                    degrees = Integer.parseInt(params.get("degrees").trim());
-                } catch (NumberFormatException | NullPointerException e) {
+                    degrees = Integer.parseInt(param(params, "degrees"));
+                } catch (NumberFormatException e) {
                     return "the temperature is not set up correctly";
                 }
-                boolean above = condition == ConditionType.TEMP_ABOVE;
+                boolean above = !"Below".equalsIgnoreCase(param(params, "is"));
                 boolean ok = above ? now > degrees : now < degrees;
-                return ok ? null : where.trim().toLowerCase(java.util.Locale.ROOT) + " temperature is " + now
-                        + "\u00b0C";
+                return ok ? null : place + " temperature is " + now + "\u00b0C";
             }
-            case SENTRY_ON:
-            case SENTRY_OFF:
+            case SPEED: {
+                Float speed = signals.speed();
+                if (!Speed.valid(speed)) return "speed unknown (vehicle signals not available)";
+                int kmh;
+                try {
+                    kmh = Integer.parseInt(param(params, "kmh"));
+                } catch (NumberFormatException e) {
+                    return "the speed is not set up correctly";
+                }
+                boolean faster = !"Below".equalsIgnoreCase(param(params, "is"));
+                boolean ok = faster ? speed > kmh : speed < kmh;
+                return ok ? null : "speed is " + Math.round(speed) + " km/h";
+            }
+            case SENTRY: {
                 Boolean sentry = signals.sentryOn();
                 if (sentry == null) return "sentry mode unknown (vehicle signals not available)";
-                boolean wantSentry = condition == ConditionType.SENTRY_ON;
+                boolean wantSentry = !"Off".equalsIgnoreCase(param(params, "state"));
                 return sentry == wantSentry ? null : (sentry ? "sentry mode is on" : "sentry mode is off");
+            }
             case RULE_STATE:
                 return checkRuleState(params);
             default:
                 return "unknown condition";
         }
+    }
+
+    private static String param(Map<String, String> params, String key) {
+        String v = params == null ? null : params.get(key);
+        return v == null ? "" : v.trim();
     }
 
     private String checkRuleState(Map<String, String> params) {

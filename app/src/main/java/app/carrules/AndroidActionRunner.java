@@ -56,6 +56,8 @@ final class AndroidActionRunner implements Ports.ActionRunner {
                 return CarLink.get(context).setSunshade(Integer.parseInt(p.get("percent").trim()));
             case REGEN:
                 return CarLink.get(context).setRegen(p.get("level"));
+            case PASSENGER_SEAT:
+                return CarLink.get(context).setPassengerPreset(p.get("preset"));
             case BLIND_AUTO_CLOSE:
                 return CarLink.get(context).setBlindWithWindows(p.get("state"));
             case SENTRY:

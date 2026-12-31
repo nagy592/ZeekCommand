@@ -50,14 +50,15 @@ final class RuleJson {
         r.enabled = o.optBoolean("enabled", true);
         r.trigger = require(TriggerType.fromId(o.getString("trigger")), "trigger");
         r.triggerParams = jsonToMap(o.optJSONObject("triggerParams"));
-        r.condition = require(ConditionType.fromId(o.getString("condition")), "condition");
         r.conditionParams = jsonToMap(o.optJSONObject("conditionParams"));
+        r.condition = require(ConditionType.fromStored(o.getString("condition"), r.conditionParams), "condition");
         JSONArray extras = o.optJSONArray("extras");
         if (extras != null) {
             for (int i = 0; i < extras.length(); i++) {
                 JSONObject e = extras.getJSONObject(i);
-                ConditionType type = require(ConditionType.fromId(e.getString("condition")), "condition");
-                r.extras.add(new ExtraCondition(type, jsonToMap(e.optJSONObject("params"))));
+                Map<String, String> params = jsonToMap(e.optJSONObject("params"));
+                ConditionType type = require(ConditionType.fromStored(e.getString("condition"), params), "condition");
+                r.extras.add(new ExtraCondition(type, params));
             }
         }
         r.action = require(ActionType.fromId(o.getString("action")), "action");

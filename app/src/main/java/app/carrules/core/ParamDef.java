@@ -39,6 +39,11 @@ public final class ParamDef {
         return new ParamDef(key, label, min + " to " + max, Kind.INT, null, true, defaultValue, min, max);
     }
 
+    /** A whole number that may be left empty (then a sensible default is used). */
+    public static ParamDef optionalInteger(String key, String label, String hint, int min, int max) {
+        return new ParamDef(key, label, hint, Kind.INT, null, false, null, min, max);
+    }
+
     public static ParamDef url(String key, String label, String hint) {
         return new ParamDef(key, label, hint, Kind.URL, null, true, null, 0, 0);
     }

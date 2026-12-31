@@ -29,16 +29,17 @@ public enum ConditionType {
             ParamDef.choice("sub", "Sub profile", "1", Profiles.SUB_CHOICES)),
     CHARGE_UNLOCK_ON("charge_unlock_on", "Only if charge-port auto-unlock is on", true),
     CHARGE_UNLOCK_OFF("charge_unlock_off", "Only if charge-port auto-unlock is off", true),
-    TEMP_ABOVE("temp_above", "Only if the temperature is above", true,
+    TEMPERATURE("temperature", "Only if the temperature is above or below", true,
             ParamDef.choice("where", "Where", Temperature.CABIN, Temperature.PLACES),
-            ParamDef.integer("degrees", "Above (\u00b0C)", -20, 70, "30")),
-    TEMP_BELOW("temp_below", "Only if the temperature is below", true,
-            ParamDef.choice("where", "Where", Temperature.CABIN, Temperature.PLACES),
-            ParamDef.integer("degrees", "Below (\u00b0C)", -20, 70, "15")),
-    SENTRY_ON("sentry_on", "Only if sentry mode is on", true),
-    SENTRY_OFF("sentry_off", "Only if sentry mode is off", true),
-    SUNSHADE_OPEN("sunshade_open", "Only if the sunshade is open", true),
-    SUNSHADE_CLOSED("sunshade_closed", "Only if the sunshade is closed", true),
+            ParamDef.choice("is", "Is", "Above", "Above", "Below"),
+            ParamDef.integer("degrees", "Degrees (\u00b0C)", -20, 70, "30")),
+    SPEED("speed", "Only if the speed is above or below", true,
+            ParamDef.choice("is", "Is", "Above", "Above", "Below"),
+            ParamDef.integer("kmh", "Speed (km/h)", 0, 200, "50")),
+    SENTRY("sentry", "Only if sentry mode is on or off", true,
+            ParamDef.choice("state", "Sentry mode is", "On", "On", "Off")),
+    SUNSHADE("sunshade", "Only if the sunshade is open or closed", true,
+            ParamDef.choice("state", "Sunshade is", "Closed", "Open", "Closed")),
     RULE_STATE("rule_state", "Only if another rule is on or off", false,
             ParamDef.rule("rule", "Rule"),
             ParamDef.choice("state", "That rule is", "On", "On", "Off"));
@@ -57,6 +58,31 @@ public enum ConditionType {
 
     public ParamDef[] params() {
         return params.clone();
+    }
+
+    /**
+     * For a stored rule: the condition for an id, also turning the separate on/off conditions of 0.10.32 to
+     * 0.10.40 (sunshade open/closed, sentry on/off, temperature above/below) into today's single ones, with
+     * the choice they stood for put into params.
+     */
+    public static ConditionType fromStored(String id, java.util.Map<String, String> params) {
+        if (id == null) return null;
+        switch (id) {
+            case "sunshade_open":
+            case "sunshade_closed":
+                params.put("state", id.equals("sunshade_open") ? "Open" : "Closed");
+                return SUNSHADE;
+            case "sentry_on":
+            case "sentry_off":
+                params.put("state", id.equals("sentry_on") ? "On" : "Off");
+                return SENTRY;
+            case "temp_above":
+            case "temp_below":
+                params.put("is", id.equals("temp_above") ? "Above" : "Below");
+                return TEMPERATURE;
+            default:
+                return fromId(id);
+        }
     }
 
     public static ConditionType fromId(String id) {

@@ -37,12 +37,35 @@ public final class RuleValidator {
                 && Profiles.number(rule.actionParams.get("sub")) == null) {
             return "Pick a driver profile or a sub profile (not Keep for both).";
         }
+        String speed = checkSpeedReset(rule);
+        if (speed != null) return speed;
         if (rule.action == ActionType.PASSENGER_CLIMATE && !PassengerClimate.hasSettings(
                 PassengerClimate.decode(rule.actionParams.get("saved")),
                 PassengerClimate.Part.from(rule.actionParams.get("who")))) {
             return "Press SAVE CURRENT first.";
         }
         return null;
+    }
+
+    /** A speed rule's reset limit must be 70 % of its speed or less (rising), or 150 % or more (falling). */
+    private static String checkSpeedReset(Rule rule) {
+        if (rule.trigger != TriggerType.SPEED_ABOVE && rule.trigger != TriggerType.SPEED_BELOW) return null;
+        if (Speed.isJourney(rule.triggerParams.get("again"))) return null;
+        boolean above = rule.trigger == TriggerType.SPEED_ABOVE;
+        String raw = rule.triggerParams.get(above ? Speed.RESET_BELOW : Speed.RESET_ABOVE);
+        if (raw == null || raw.trim().isEmpty()) return null;
+        int kmh;
+        int reset;
+        try {
+            kmh = Integer.parseInt(rule.triggerParams.get("kmh").trim());
+            reset = Integer.parseInt(raw.trim());
+        } catch (NumberFormatException | NullPointerException e) {
+            return null;
+        }
+        if (Speed.resetAllowed(above, kmh, reset)) return null;
+        int bound = Speed.resetBound(above, kmh);
+        return above ? "Reset limit must be " + bound + " km/h or less (70% of " + kmh + ")."
+                : "Reset limit must be " + bound + " km/h or more (50% over " + kmh + ").";
     }
 
     private static String checkParams(ParamDef[] defs, Map<String, String> values) {

@@ -9,6 +9,7 @@ import app.carrules.core.DriveMemory;
 import app.carrules.core.DriveMode;
 import app.carrules.core.DoorTracker;
 import app.carrules.core.DriveSetting;
+import app.carrules.core.Speed;
 import app.carrules.core.Sunshade;
 import app.carrules.core.Temperature;
 import app.carrules.core.TriggerType;
@@ -128,6 +129,11 @@ final class CarLink {
     private Float lastCabin;
     private Float lastOutside;
     private long nextTemperature;
+    /** Last speed read (km/h), when, and the last speed handed to the rules. */
+    private volatile Float lastSpeed;
+    private volatile long lastSpeedAt;
+    private Float lastSpeedSent;
+    private long nextSpeed;
     private final ArrayDeque<TriggerEvent> doorEvents = new ArrayDeque<TriggerEvent>();
 
     private CarLink(Context context) {
@@ -345,6 +351,7 @@ final class CarLink {
         readDoors();
         readProfile();
         readTemperatures();
+        readSpeed();
         announce();
     }
 
@@ -395,6 +402,34 @@ final class CarLink {
             while (doorEvents.size() > 40) doorEvents.removeFirst();
         }
         doorsChanged = true;
+    }
+
+    /**
+     * Once a second reads the road speed; a change of half a km/h or more goes to the rules as a "rises above"
+     * and a "falls below" event (each rule checks its own number).
+     */
+    private void readSpeed() {
+        long now = SystemClock.elapsedRealtime();
+        if (now < nextSpeed) return;
+        nextSpeed = now + 1000L;
+        Float kmh = Speed.kmh(readSensorDecimal(Speed.SENSOR));
+        if (kmh == null) return;
+        lastSpeed = kmh;
+        lastSpeedAt = now;
+        if (lastSpeedSent != null && Math.abs(kmh - lastSpeedSent) < 0.5f) return;
+        lastSpeedSent = kmh;
+        synchronized (doorEvents) {
+            doorEvents.add(TriggerEvent.speed(TriggerType.SPEED_ABOVE, kmh));
+            doorEvents.add(TriggerEvent.speed(TriggerType.SPEED_BELOW, kmh));
+            while (doorEvents.size() > 40) doorEvents.removeFirst();
+        }
+        doorsChanged = true;
+    }
+
+    /** The road speed in km/h if it was read in the last 5 s, otherwise null. */
+    Float speed() {
+        Float kmh = lastSpeed;
+        return kmh != null && SystemClock.elapsedRealtime() - lastSpeedAt <= 5000L ? kmh : null;
     }
 
     /** The latest cabin or outside temperature in degrees, or null if the car does not say. */
@@ -896,6 +931,18 @@ final class CarLink {
         }, 15000L);
     }
 
+    /** For a rule: "1", "2" or "3". Blocks, and throws if the preset did not take. */
+    String setPassengerPreset(final String preset) throws Exception {
+        if (!present) throw new IllegalStateException("This device has no car interface.");
+        return onWorker(new Callable<String>() {
+            @Override
+            public String call() throws Exception {
+                awaitCar();
+                return DriveSetting.setPassengerPreset(driveSettingCar(), preset, gearState(), shortPause());
+            }
+        }, 15000L);
+    }
+
     /** For a rule: "On" or "Off". Blocks, and throws if the setting did not change. */
     String setBlindWithWindows(final String state) throws Exception {
         if (!present) throw new IllegalStateException("This device has no car interface.");
@@ -926,6 +973,11 @@ final class CarLink {
             @Override
             public void writeZoned(int function, int zone, int value) throws Exception {
                 writeFunction(function, zone, value);
+            }
+
+            @Override
+            public Integer readZoned(int function, int zone) {
+                return CarLink.this.readZoned(function, zone);
             }
         };
     }

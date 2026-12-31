@@ -20,6 +20,7 @@ import android.widget.TextView;
 import app.carrules.core.ParamDef;
 import app.carrules.core.PassengerClimate;
 import app.carrules.core.Places;
+import app.carrules.core.Speed;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -87,6 +88,83 @@ final class ParamForm {
                     container.addView(edit);
                 }
             }
+        }
+        linkSpeedReset();
+    }
+
+    /**
+     * A speed rule's reset limit follows its set speed: typing the speed fills in the default limit (70 % of it
+     * for "rises above", 150 % for "falls below") unless a limit of the user's own is already there. A "rises
+     * above" limit cannot be typed higher than 70 %; a "falls below" limit lower than 150 % is raised to it when
+     * the field is left. Saving checks both again.
+     */
+    private void linkSpeedReset() {
+        View speedView = views.get("kmh");
+        final boolean above = views.get(Speed.RESET_BELOW) instanceof EditText;
+        View resetView = views.get(above ? Speed.RESET_BELOW : Speed.RESET_ABOVE);
+        if (!(speedView instanceof EditText) || !(resetView instanceof EditText)) return;
+        final EditText speed = (EditText) speedView;
+        final EditText reset = (EditText) resetView;
+        final String[] auto = {null};
+        final Runnable follow = () -> {
+            Integer kmh = number(speed);
+            if (kmh == null) return;
+            String now = reset.getText().toString().trim();
+            if (now.isEmpty() || now.equals(auto[0])) {
+                auto[0] = String.valueOf(Speed.defaultReset(above, kmh));
+                reset.setText(auto[0]);
+            }
+            reset.setHint((above ? "max " : "min ") + Speed.resetBound(above, kmh) + " km/h");
+        };
+        Integer start = number(speed);
+        if (start != null) {
+            if (reset.getText().toString().trim().isEmpty()) {
+                auto[0] = String.valueOf(Speed.defaultReset(above, start));
+                reset.setText(auto[0]);
+            } else if (reset.getText().toString().trim().equals(String.valueOf(Speed.defaultReset(above, start)))) {
+                auto[0] = reset.getText().toString().trim();
+            }
+            reset.setHint((above ? "max " : "min ") + Speed.resetBound(above, start) + " km/h");
+        }
+        speed.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) {
+                follow.run();
+            }
+        });
+        if (above) {
+            reset.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void afterTextChanged(Editable s) {
+                    Integer kmh = number(speed);
+                    Integer r = number(reset);
+                    if (kmh == null || r == null) return;
+                    int max = Speed.resetBound(true, kmh);
+                    if (r > max) {
+                        reset.setText(String.valueOf(max));
+                        reset.setSelection(reset.getText().length());
+                    }
+                }
+            });
+        } else {
+            reset.setOnFocusChangeListener((v, hasFocus) -> {
+                if (hasFocus) return;
+                Integer kmh = number(speed);
+                Integer r = number(reset);
+                if (kmh == null || r == null) return;
+                int min = Speed.resetBound(false, kmh);
+                if (r < min) reset.setText(String.valueOf(min));
+            });
+        }
+    }
+
+    private static Integer number(EditText edit) {
+        try {
+            return Integer.valueOf(edit.getText().toString().trim());
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 

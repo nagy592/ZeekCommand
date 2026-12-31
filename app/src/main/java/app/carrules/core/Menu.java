@@ -23,6 +23,7 @@ public final class Menu {
         WINDOWS("WINDOWS", TriggerType.WINDOW_OPENED, TriggerType.WINDOW_CLOSED),
         SUNSHADE("SUNSHADE", TriggerType.SUNSHADE_OPENED, TriggerType.SUNSHADE_CLOSED),
         TEMPERATURE("TEMPERATURE", TriggerType.TEMP_ABOVE, TriggerType.TEMP_BELOW),
+        SPEED("SPEED", TriggerType.SPEED_ABOVE, TriggerType.SPEED_BELOW),
         START("START UP", TriggerType.BOOT_COMPLETED, TriggerType.SERVICE_STARTED, TriggerType.SCREEN_ON,
                 TriggerType.POWER_CONNECTED),
         TIME("AT TIME", TriggerType.TIME_OF_DAY),
@@ -51,7 +52,8 @@ public final class Menu {
     }
 
     public enum Then {
-        COMFORT("COMFORT", ActionType.PASSENGER_CLIMATE, ActionType.TAILGATE, ActionType.WINDOWS,
+        COMFORT("COMFORT", ActionType.PASSENGER_CLIMATE, ActionType.PASSENGER_SEAT, ActionType.TAILGATE,
+                ActionType.WINDOWS,
                 ActionType.SUNSHADE, ActionType.BLIND_AUTO_CLOSE),
         DRIVING("DRIVING", ActionType.SET_DRIVE_MODE, ActionType.REGEN, ActionType.ONE_PEDAL,
                 ActionType.SET_PROFILE),

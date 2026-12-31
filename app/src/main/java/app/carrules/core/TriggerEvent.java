@@ -54,6 +54,11 @@ public final class TriggerEvent {
         return new TriggerEvent(type, Temperature.eventValue(where, reading), null);
     }
 
+    /** A speed reading in km/h; see Speed. */
+    public static TriggerEvent speed(TriggerType type, float kmh) {
+        return new TriggerEvent(type, Speed.eventValue(kmh), null);
+    }
+
     public static TriggerEvent time(LocalDateTime now) {
         return new TriggerEvent(TriggerType.TIME_OF_DAY, now.format(HH_MM), now.format(DAY_MINUTE));
     }

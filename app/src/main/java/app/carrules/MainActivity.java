@@ -421,7 +421,7 @@ public class MainActivity extends Activity implements CarLink.Listener {
             sb.setSpan(new StyleSpan(Typeface.BOLD), 0, locked.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             sb.append(" unlock once the car's own signals can be read. ");
         }
-        sb.append("Tap a tile to switch it on or off.");
+        sb.append("Tap a tile to switch it on or off, or press and hold it for more: drag to move it, or let go to open its options.");
         int pages = pageCount();
         if (pages > 1) {
             sb.append(page < pages - 1 ? " Swipe down for the next page." : " Swipe up to go back.");

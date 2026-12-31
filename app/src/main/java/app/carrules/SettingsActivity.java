@@ -364,7 +364,7 @@ public class SettingsActivity extends Activity {
     private View aboutCard() {
         LinearLayout card = Ui.card(this, p);
         card.addView(Ui.heading(this, p, "ABOUT"));
-        card.addView(help("ZeekCommand v0.1.2 Beta\nUnofficial, personal-use software. Rules and settings stay on this device."));
+        card.addView(help("ZeekCommand v0.1.3 Beta\nUnofficial, personal-use software. Rules and settings stay on this device."));
         return card;
     }
 

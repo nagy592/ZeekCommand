@@ -32,6 +32,8 @@ public enum ActionType {
             ParamDef.choice("sub", "Sub profile", Profiles.KEEP, Profiles.withKeep(Profiles.SUB_CHOICES))),
     BLIND_AUTO_CLOSE("blind_auto_close", "Close sun blind with windows on or off",
             ParamDef.choice("state", "Close sun blind when closing all windows", "On", "On", "Off")),
+    PASSENGER_SEAT("passenger_seat", "Passenger seat preset",
+            ParamDef.choice("preset", "Passenger seat preset", "1", "1", "2", "3")),
     SUNSHADE("sunshade", "Open or close the sunshade",
             ParamDef.integer("percent", "Open (%), 0 closes", 0, 100, "0")),
     REGEN("regen", "Set energy regeneration",
@@ -60,7 +62,8 @@ public enum ActionType {
     public boolean needsCar() {
         return this == SET_DRIVE_MODE || this == PASSENGER_CLIMATE || this == TAILGATE
                 || this == WINDOWS || this == CHARGE_UNLOCK || this == SET_PROFILE || this == SUNSHADE
-                || this == REGEN || this == ONE_PEDAL || this == AWAY_LOCK || this == SENTRY || this == BLIND_AUTO_CLOSE;
+                || this == REGEN || this == ONE_PEDAL || this == AWAY_LOCK || this == SENTRY || this == BLIND_AUTO_CLOSE
+                || this == PASSENGER_SEAT;
     }
 
     public ParamDef[] params() {
