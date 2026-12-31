@@ -1,5 +1,11 @@
 # ZeekCommand v0.1.3 Beta
 
+<img width="4000" height="1716" alt="20261231_202407" src="https://github.com/user-attachments/assets/22c8ac82-b951-4eb9-996c-c11e21b1daa0" />
+
+
+<img width="4000" height="1716" alt="20261231_202423" src="https://github.com/user-attachments/assets/3c0bbf6d-4455-4c25-bb93-eeca2d97dbdb" />
+
+
 A sideloadable Android app for the Zeekr 7X head unit that works like Home Assistant automations: pick a **trigger** (WHEN), an optional **condition** (ONLY IF), and an **action** (THEN) from keyword tiles, and the app runs the action whenever the trigger happens.
 
 This is **unofficial, personal-use software**. It is not affiliated with, endorsed by, or supported by Zeekr, Geely, ECARX, or any car maker. It talks to the car through the head unit's own interface (ECARX AdaptAPI), which is undocumented — everything here was found by observation and testing on one car, not from any manufacturer specification.
