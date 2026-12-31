@@ -58,7 +58,8 @@ public class TemperatureTest {
         }, line -> { }, () -> LocalDateTime.of(2026, 12, 25, 12, 0), (d, task) -> task.run());
         Rule r = Rule.create("hot");
         r.trigger = TriggerType.SCREEN_ON;
-        r.condition = ConditionType.TEMP_ABOVE;
+        r.condition = ConditionType.TEMPERATURE;
+        r.conditionParams.put("is", "Above");
         r.conditionParams.put("where", "Cabin");
         r.conditionParams.put("degrees", "30");
         rules.add(r);
@@ -67,5 +68,19 @@ public class TemperatureTest {
         assertEquals(1, engine.handle(TriggerEvent.of(TriggerType.SCREEN_ON)));
         r.conditionParams.put("where", "Outside");
         assertEquals(0, engine.handle(TriggerEvent.of(TriggerType.SCREEN_ON)));
+    }
+
+    @Test
+    public void oldSeparateConditionsAreReadAsTheMergedOnes() {
+        java.util.Map<String, String> p = new java.util.HashMap<String, String>();
+        assertEquals(ConditionType.SUNSHADE, ConditionType.fromStored("sunshade_open", p));
+        assertEquals("Open", p.get("state"));
+        p.clear();
+        assertEquals(ConditionType.TEMPERATURE, ConditionType.fromStored("temp_below", p));
+        assertEquals("Below", p.get("is"));
+        p.clear();
+        assertEquals(ConditionType.SENTRY, ConditionType.fromStored("sentry_off", p));
+        assertEquals("Off", p.get("state"));
+        assertEquals(ConditionType.RULE_STATE, ConditionType.fromStored("rule_state", p));
     }
 }
